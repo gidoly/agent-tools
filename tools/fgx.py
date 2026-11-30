@@ -41,6 +41,8 @@ import subprocess
 import sys
 
 HEAD = re.compile(r"^(\S.*?)\s+(\d+)(?:/(\d+))?\s+(?:\[\d+\]\s+)?([\d.]+):\s+(\d+)\s+(\S+):\s*$")
+# perf script of a record with no -g or --call-graph: the comm padded, the ip and symbol on the header line
+NO_CHAIN = re.compile(r"^\s*\S.*?\s+\d+(?:/\d+)?\s+(?:\[\d+\]\s+)?[\d.]+:\s+\d+\s+\S+:\s+[0-9a-f]+\s")
 FRAME = re.compile(r"^\s+([0-9a-f]+)\s+(.*?)\s+\((.*)\)\s*$")
 ENTRIES = ("main", "gpu_thread", "rec_thread", "release_thread", "pipe_worker", "pf_load_thread", "audio_clock",
            "worker", "ww_scanner", "thread_resume_main", "thread_main", "kicker", "display_thread",
@@ -140,6 +142,9 @@ def parse(path):
             continue
         f = FRAME.match(line)
         if not (f and cur):
+            if NO_CHAIN.match(line):
+                sys.exit(f"fgx.py: {path}: a sample with its ip on the header line, so perf recorded no call chains: "
+                         f"record with --call-graph dwarf (or fp): {line!r}")
             sys.exit(f"fgx.py: unknown line in a sample: {line!r}")
         dso = f.group(3)
         if dso == "[unknown]" and len(f.group(1)) == 16 and f.group(1).startswith("ffff"):

@@ -136,6 +136,12 @@ python3 -I "$A/fgx.py" report $P "$D/map-lto" "$D/lto.txt" "$D/t0.txt" "$D/t1.tx
 check "a .llvm.N suffix: the function keeps its name, file and category in top-runtime" \
     grep -q $'^tex_check\tnx/gpu/vk/texture.c\truntime: Vulkan renderer\t' "$D/out-lto/top-runtime.tsv"
 check "a .llvm.N suffix: the folded stacks are those of the build with no suffix" cmp -s "$D/out/all.folded" "$D/out-lto/all.folded"
+# perf record with no --call-graph: perf script pads the comm and puts the ip on the header line
+printf ' %s 100/101 1.1:       4000 cycles:u:      7f0000001000 fn_71001000 (%s)\n' $P "$D/${P}_code.so" > "$D/nochain.txt"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/nochain.txt" "$D/t0.txt" "$D/t1.txt" 600 "$D/out-nochain" 2> "$D/nochain.err"
+rc=$?
+check "a perf script with no call chains is refused, naming --call-graph" bash -c \
+    "[ $rc -ne 0 ] && grep -q 'no call chains: record with --call-graph' '$D/nochain.err'"
 python3 -I - "$A" "$D/script.txt" > "$D/times" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
