@@ -9,8 +9,8 @@ trap 'rm -rf "$T"' EXIT
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 printf '#!/bin/sh\necho "cpu free | gpu free"\n' >"$T/lock"; chmod +x "$T/lock"
-run() { STATUSLINE_DIR=$T/usage STATUSLINE_PROGRESS=$T/progress STATUSLINE_LOCK=${LOCK:-$T/nolock} STATUSLINE_BUILD_OUT=$T/out \
-    STATUSLINE_BOT_LINE=$T/bot bash "$H/statusline.sh"; }
+run() { STATUSLINE_DIR=$T/usage STATUSLINE_USAGE=$T/state/usage.json STATUSLINE_PROGRESS=$T/progress STATUSLINE_LOCK=${LOCK:-$T/nolock} STATUSLINE_BUILD_OUT=$T/out \
+    STATUSLINE_BOT_LINE=${BOTS:-$T/bot} bash "$H/statusline.sh"; }
 json='{"session_id":"s1","model":{"display_name":"Opus"},"context_window":{"used_percentage":12},"rate_limits":{"five_hour":{"used_percentage":30},"seven_day":{"used_percentage":50}}}'
 out=$(printf '%s' "$json" | run)
 check "the model, the context and both quotas" '[ "$out" = "Opus | ctx 12% | 5h 30% | 7d 50%" ]'
@@ -39,5 +39,16 @@ check "a fresh bot line is shown" '[[ $out == *"| home" ]]'
 touch -d '20 minutes ago' "$T/bot"
 out=$(printf '%s' "$json" | run)
 check "a bot line over 15 minutes old is not" '[[ $out != *"| home"* ]]'
+echo "phee: home" >"$T/bot2"; echo "home" >"$T/bot"
+out=$(printf '%s' "$json" | BOTS=$T/bot:$T/bot2 run)
+check "two bot lines, a colon between them, both shown" '[[ $out == *"| home | phee: home" ]]'
+check "the short usage.json for bots: its fields, no account" '[ "$(jq -r "[.session_id, .model, .context_used_percentage, .rate_limits.five_hour.used_percentage] | join(\",\")" "$T/state/usage.json")" = "s1,Opus,12,30" ] && jq -e "has(\"updated\") and has(\"cost_usd\") and has(\"duration_ms\")" "$T/state/usage.json" >/dev/null'
+git init -q -b main "$T/repo" && echo x >"$T/repo/f"
+dj='{"session_id":"s2","model":{"display_name":"Opus"},"context_window":{"used_percentage":34},"workspace":{"current_dir":"'"$T"'/repo"},"cost":{"total_cost_usd":0.4213,"total_duration_ms":65000,"total_lines_added":10,"total_lines_removed":2}}'
+out=$(printf '%s' "$dj" | STATUSLINE_DETAIL=1 STATUSLINE_ACCOUNT=acct-label-x run)
+check "the detail line: folder, branch with changes, context bar, time, cost, lines, account" '[ "$(sed -n 2p <<<"$out")" = "repo main* | [###-------] 34% | 1m 5s | \$0.42 | +10 -2 | acct-label-x" ]'
+check "the account label is in no saved file" '! grep -rq acct-label-x "$T/usage" "$T/state"'
+out=$(printf '%s' "$dj" | run)
+check "no detail line unless asked" '[ "$(wc -l <<<"$out")" = 1 ]'
 [ $fail = 0 ] && echo "statusline: passed"
 exit $fail

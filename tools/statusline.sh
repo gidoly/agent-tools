@@ -12,7 +12,13 @@
 #   STATUSLINE_BUILD_OUT  a folder whose */*/build.log written in the last minute show their ninja [N/M] or ctest
 #                         N/M Test as a percent (none by default)
 #   STATUSLINE_LOCK       the machine lock (default lock.sh beside this script): its `line`, when it answers in 1 s
-#   STATUSLINE_BOT_LINE   a one-line file a bot writes its mode to; shown while it is under 15 minutes old
+#   STATUSLINE_BOT_LINE   one-line files bots write their mode to, a colon between two; each shown while it is under
+#                         15 minutes old
+#   STATUSLINE_USAGE      a short JSON for bots that report the quota (default ~/.local/state/claude/usage.json):
+#                         updated, session_id, model, rate_limits, context_used_percentage, cost_usd, duration_ms
+#   STATUSLINE_DETAIL     1 adds a second line: the folder, the git branch with * when it has changes, a context bar,
+#                         the session's time and cost, and the lines added and removed
+#   STATUSLINE_ACCOUNT    a label for the account, shown on that second line only; it is written to no file
 set -u
 here=$(dirname "$(readlink -f "$0")")
 dir=${STATUSLINE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/usage}
@@ -39,6 +45,10 @@ if printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
         printf '%s' "$input" >"$dir/statusline-$session.json.tmp" && mv "$dir/statusline-$session.json.tmp" "$dir/statusline-$session.json"
     fi
     find "$dir" -maxdepth 1 -type f -name 'statusline-*.json' -mtime +7 -delete
+    usage=${STATUSLINE_USAGE:-$state/claude/usage.json}
+    mkdir -p "$(dirname "$usage")" && printf '%s' "$input" | jq -c '{updated: (now | todate), session_id, model: .model.display_name,
+        rate_limits, context_used_percentage: .context_window.used_percentage, cost_usd: .cost.total_cost_usd,
+        duration_ms: .cost.total_duration_ms}' >"$usage.tmp" && mv "$usage.tmp" "$usage"
 fi
 
 line=$(printf '%s' "$input" | jq -r '
@@ -63,7 +73,29 @@ if [ -n "${STATUSLINE_BUILD_OUT:-}" ]; then
 fi
 lock=${STATUSLINE_LOCK:-$here/lock.sh}
 [ -x "$lock" ] && machine=$(timeout 1 "$lock" line 2>/dev/null) && [ -n "$machine" ] && line="$line | $machine"
-bot=${STATUSLINE_BOT_LINE:-}
-[ -n "$bot" ] && [ -s "$bot" ] && [ -n "$(timeout 1 find "$bot" -mmin -15 2>/dev/null)" ] \
-    && mode=$(timeout 1 head -c 100 "$bot" | tr -d '\n') && [ -n "$mode" ] && line="$line | $mode"
+IFS=: read -r -a bots <<<"${STATUSLINE_BOT_LINE:-}"
+for bot in "${bots[@]}"; do
+    [ -n "$bot" ] && [ -s "$bot" ] && [ -n "$(timeout 1 find "$bot" -mmin -15 2>/dev/null)" ] \
+        && mode=$(timeout 1 head -c 100 "$bot" | tr -d '\n') && [ -n "$mode" ] && line="$line | $mode"
+done
 printf '%s\n' "$line"
+[ "${STATUSLINE_DETAIL:-0}" = 1 ] || exit 0
+detail=$(printf '%s' "$input" | jq -r '
+  def dur: (. // 0) / 1000 | floor | if . >= 3600 then "\(. / 3600 | floor)h \(. % 3600 / 60 | floor)m"
+           else "\(. / 60 | floor)m \(. % 60)s" end;
+  (.context_window.used_percentage // null) as $c
+  | [ (if $c == null then "ctx ?" else
+         "[" + ("#" * (($c / 10) | floor)) + ("-" * (10 - (($c / 10) | floor))) + "] \($c)%" end),
+      (.cost.total_duration_ms | dur),
+      (if .cost.total_cost_usd == null then empty else "$\(.cost.total_cost_usd * 100 | round / 100)" end),
+      "+\(.cost.total_lines_added // 0) -\(.cost.total_lines_removed // 0)" ] | join(" | ")' 2>/dev/null) || exit 0
+cwd=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
+where=""
+if [ -n "$cwd" ] && [ -d "$cwd" ]; then
+    where=$(basename "$cwd")
+    branch=$(timeout 1 git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null || timeout 1 git -C "$cwd" rev-parse --short HEAD 2>/dev/null) && {
+        [ -n "$(timeout 1 git -C "$cwd" status --porcelain 2>/dev/null | head -1)" ] && branch="$branch*"
+        where="$where $branch"
+    }
+fi
+printf '%s\n' "${where:+$where | }$detail${STATUSLINE_ACCOUNT:+ | $STATUSLINE_ACCOUNT}"
