@@ -3,7 +3,7 @@
 #   presence.sh status               present, away or unknown; then one line of evidence each, with its value;
 #                                   then what follows: display: (their display, or xvfb) and long suites: (yes or no)
 #   presence.sh set present [HOURS]  the person's word: here, for HOURS (default 2)
-#   presence.sh set away [HOURS]     the person's word: away, for HOURS, or until they say otherwise
+#   presence.sh set away [HOURS]     the person's word: away, for HOURS (default 12: a word they forget ends)
 #   presence.sh clear                drop the person's word
 # The person's word lives in PRESENCE_STATE_DIR/state (default ~/.local/state/presence). Thresholds and their reasons: tools/README.md.
 # PRESENCE_PROC, PRESENCE_SYS, PRESENCE_NOW and PRESENCE_TIMEOUT_S are the gate test's: /proc, /sys, the clock and the
@@ -16,6 +16,7 @@ AWAY_IDLE_S=1200   # 20 min without input, nothing holding the screen on, no gam
 SDL_TICKLE_S=35    # an SDL app resets the idle clock every 30 s: under this, with an agent's app on their display,
                    # the reading may be the app's, not theirs
 PRESENT_WORD_H=2   # how long "set present" lasts without HOURS
+AWAY_WORD_H=12     # how long "set away" lasts without HOURS: one they forget must not keep long suites on beside them
 PROBE_TIMEOUT_S=${PRESENCE_TIMEOUT_S:-2} # each probe; a session bus that misses it is not asked again
 SESSION_COMMS="plasmashell kwin_x11 kwin_wayland ksmserver" # whose environment names the session's bus and display
 # Games and emulators, as the kernel names them (15 characters; matched lower-cased). Presence: a pad is not X input,
@@ -414,7 +415,7 @@ cmd_set() { # present|away [HOURS]
             die "set: HOURS '$2' is not a number of hours above 0"
         until=$(awk -v n="$NOW" -v h="$2" 'BEGIN { printf "%d", n + h * 3600 }')
     elif [ "$1" = present ]; then until=$((NOW + PRESENT_WORD_H * 3600))
-    else until=never; fi
+    else until=$((NOW + AWAY_WORD_H * 3600)); fi
     mkdir -p "$STATE_DIR" && tmp=$(mktemp "$STATE_DIR/.state.XXXXXX") || exit 1
     if ! printf 'state=%s\nset=%s\nuntil=%s\n' "$1" "$NOW" "$until" >"$tmp" || ! mv -f "$tmp" "$STATE_FILE"; then
         rm -f "$tmp"

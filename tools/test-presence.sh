@@ -184,12 +184,16 @@ echo "900 (plasmashell) S 1 $(printf '0 %.0s' {1..17})1" >"$FK/proc/900/stat"; r
 check "two plasmashells: the one started last is used, not the higher pid" "[ \"\$(first)\" = present ] && grep -q 'plasmashell pid 100' <<<\"\$out\""
 
 base; run set away
-check "set away: until they say otherwise" "[ \$rc = 0 ] && grep -q '^set: away, said 2026-11-02 00:00 (0 s ago), until they say otherwise' <<<\"\$out\""
+check "set away: 12 h" "[ \$rc = 0 ] && grep -q '^set: away, said 2026-11-02 00:00 (0 s ago), until 2026-11-02 12:00 (12 h 0 min left)' <<<\"\$out\""
 run status
 check "the person's word away wins over input 12 s ago, and the signals still show" "[ \"\$(first)\" = away ] && [ \"\$(line why)\" = \"the person's word\" ] && [ \"\$(line signals)\" = 'present (input 12 s ago (present under 300 s))' ]"
 check "away by the person's word: xvfb, long suites yes" "[ \"\$(line display)\" = xvfb ] && [ \"\$(line 'long suites')\" = yes ]"
+AT=$((NOW + 43199)) run status
+check "away by the person's word still holds at 11 h 59 min" "[ \"\$(first)\" = away ] && [ \"\$(line why)\" = \"the person's word\" ]"
 AT=$((NOW + 86400)) run status
-check "away by the person's word still holds a day later" "[ \"\$(first)\" = away ] && grep -q '^word: away, said 2026-11-02 00:00 (24 h 0 min ago), until they say otherwise' <<<\"\$out\""
+check "a forgotten away word has ended a day later: the signals decide (input 12 s ago, present)" "[ \"\$(first)\" = present ] && grep -q '^word: away, said 2026-11-02 00:00 (24 h 0 min ago), ended 2026-11-02 12:00 (12 h 0 min ago), so the signals decide' <<<\"\$out\""
+mkdir -p "$T/state"; printf 'state=away\nset=%s\nuntil=never\n' "$NOW" >"$T/state/state"; run status
+check "a word file from before, with until=never, still reads" "[ \"\$(first)\" = away ] && grep -q 'until they say otherwise' <<<\"\$out\""
 run set present
 check "set present: 2 h" "grep -q '^set: present, said 2026-11-02 00:00 (0 s ago), until 2026-11-02 02:00 (2 h 0 min left)' <<<\"\$out\""
 idle 5000; AT=$((NOW + 7199)) run status

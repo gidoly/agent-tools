@@ -59,9 +59,9 @@ These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
   KWin's does not give it, and the line says "not available"), its lock and type (`loginctl`), the monitor and outputs
   (`xset` and `xrandr`, or in a Wayland session the DRM connectors in `/sys/class/drm`), and the games and emulators
   running on the person's display; an agent's own app on that display is set apart, since an SDL app resets the idle
-  clock every 30 s. The person's word (`set present|away`, for HOURS, 2 by default) wins over the signals until it ends;
-  it lives in `PRESENCE_STATE_DIR/state` (`~/.local/state/presence` by default). Gate test `tools/test-presence.sh` (a
-  fake /proc, /sys and clock: `PRESENCE_PROC`, `PRESENCE_SYS`, `PRESENCE_NOW`).
+  clock every 30 s. The person's word (`set present|away`, for HOURS, by default 2 for present and 12 for away) wins
+  over the signals until it ends; it lives in `PRESENCE_STATE_DIR/state` (`~/.local/state/presence` by default). Gate
+  test `tools/test-presence.sh` (a fake /proc, /sys and clock: `PRESENCE_PROC`, `PRESENCE_SYS`, `PRESENCE_NOW`).
 
 ## Claude Code
 
