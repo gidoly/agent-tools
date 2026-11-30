@@ -1007,8 +1007,9 @@ case_slots_cpu() { # with no CPUs split the slots count the builds that take the
     LOCK_LABEL="second holder" lk build sh -c "$(hold_until b)" &
     wait_for "[ -e '$T/a' ] && [ -e '$T/b' ] && [ \$(inkernel cpu HOLDS READ) = 2 ]"
     LOCK_LABEL="the third build" lk build sh -c "$(stamp c)" &
+    # inkernel is read again until it says 2: a read of /proc/locks can miss a line or give one twice (above seen)
     check "a third build waits for a slot, holding no CPU lock" \
-        "wait_for \"in_line 'the third build'\" && [ ! -e '$T/c' ] && [ \$(inkernel cpu HOLDS READ) = 2 ]"
+        "wait_for \"in_line 'the third build' && [ \\\$(inkernel cpu HOLDS READ) = 2 ]\" && [ ! -e '$T/c' ]"
     go a
     check "it runs once one of the two ends, the other still holding" "wait_for \"[ -s '$T/c' ]\" && [ ! -e '$T/b.end' ]"
     LOCK_LABEL="the next holder" lk build sh -c "$(hold_until n)" &
