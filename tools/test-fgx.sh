@@ -126,6 +126,16 @@ python3 -I "$A/fgx.py" report $P "$D/map" "$D/named.txt" "$D/t0.txt" "$D/t1.txt"
 check "roles.tsv: a named thread's row has its own name, and its role is that name" \
     grep -q $'^102\tGPU renderer\tGPU renderer\t' "$D/out-named/roles.tsv"
 check "roles.tsv: the other threads' rows keep the process's name" grep -q $'^101\t'"$P"$'\tgame\t' "$D/out-named/roles.tsv"
+# a function that LTO promoted has a ".llvm.N" suffix, a hash that changes from build to build: two builds must give
+# it one name, so that a comparison of the two puts its samples in one row and one colour
+mkdir -p "$D/map-lto"
+sed 's#\ttex_check\t#\ttex_check.llvm.123456789\t#' "$D/map/symtab.tsv" > "$D/map-lto/symtab.tsv"
+cp "$D/map/srcmap.tsv" "$D/map-lto/"
+sed 's# tex_check (# tex_check.llvm.987654321 (#' "$D/script.txt" > "$D/lto.txt"
+python3 -I "$A/fgx.py" report $P "$D/map-lto" "$D/lto.txt" "$D/t0.txt" "$D/t1.txt" 600 "$D/out-lto" > /dev/null
+check "a .llvm.N suffix: the function keeps its name, file and category in top-runtime" \
+    grep -q $'^tex_check\tnx/gpu/vk/texture.c\truntime: Vulkan renderer\t' "$D/out-lto/top-runtime.tsv"
+check "a .llvm.N suffix: the folded stacks are those of the build with no suffix" cmp -s "$D/out/all.folded" "$D/out-lto/all.folded"
 python3 -I - "$A" "$D/script.txt" > "$D/times" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])

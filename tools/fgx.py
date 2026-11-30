@@ -74,6 +74,7 @@ SYSLIB = re.compile(r"^(libc\.so|libm\.so|libstdc\+\+|libgcc_s|ld-linux|libSDL3|
 # the runtime's own copies of the C library's functions, and code with no source under src/ (SDL, xxHash, OpenSSL
 # linked in), count as their caller's, as a system library does
 PASS = {"memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp", "strncmp", "bcmp"}
+LLVM_SUFFIX = re.compile(r"\.llvm\.\d+$")
 JIT = re.compile(r"^memfd:snx-jit")  # the game's blocks the JIT compiled at run time
 COLORS = {  # flamegraph.pl palette.map colours by category
     "game code": "rgb(70,130,180)",
@@ -143,7 +144,7 @@ def parse(path):
         dso = f.group(3)
         if dso == "[unknown]" and len(f.group(1)) == 16 and f.group(1).startswith("ffff"):
             dso = "[kernel]"
-        sym = re.sub(r"\+0x[0-9a-f]+$", "", f.group(2))
+        sym = plain(re.sub(r"\+0x[0-9a-f]+$", "", f.group(2)))
         cur.frames.append((sym, dso if dso in ("inlined",) or dso.startswith("[") else os.path.basename(dso),
                            int(f.group(1), 16)))
     if cur:
@@ -172,12 +173,18 @@ def load_srcmap(path):
     return m
 
 
+def plain(name):
+    """a function's name with no ".llvm.N" suffix: LLVM gives a static function that LTO or ThinLTO promotes a hash of
+    its module, which changes from build to build, so one function in two builds would have two names"""
+    return LLVM_SUFFIX.sub("", name)
+
+
 def load_symtab(path):
     out = []
     with open(path) as f:
         for line in f:
             a, n, name, fl = line.rstrip("\n").split("\t")
-            out.append((int(a, 16), int(n, 16), name, fl))
+            out.append((int(a, 16), int(n, 16), plain(name), fl))
     out.sort()
     return out
 
@@ -337,9 +344,9 @@ def cmd_srcmap(binary, src, mapdir):
             p = line.split()
             if len(p) >= 4 and p[2] in "tTwW":
                 fl = p[4].split("/src/", 1)[1].rsplit(":", 1)[0] if len(p) >= 5 and "/src/" in p[4] else "-"
-                o.write(f"{p[0]}\t{p[1]}\t{p[3]}\t{fl}\n")
+                o.write(f"{p[0]}\t{p[1]}\t{plain(p[3])}\t{fl}\n")
                 if fl != "-":
-                    names[p[3]].add(fl)
+                    names[plain(p[3])].add(fl)
     define = re.compile(r"^(?!\s|#|/|\*|}|typedef|struct\s+\w+\s*{)[^;=(]*?\b([A-Za-z_]\w*)\s*\([^;]*$")
     for root, _, files in os.walk(os.path.join(src, "src")):
         for fn in files:
