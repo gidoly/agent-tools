@@ -3,6 +3,7 @@
 # lock folder and /sys by variable), so it runs offline in a few seconds and never reads or touches the real desktop.
 set -u
 export LC_ALL=C TZ=UTC
+unset LOCK_WATCHED
 S=$(dirname "$(readlink -f "$0")")/presence.sh
 T=$(mktemp -d)
 export FK=$T/fake
@@ -127,6 +128,12 @@ idle 100; run status
 check "the same with idle 100 s (over the 35 s tickle): present" "[ \"\$(first)\" = present ]"
 base; mkproc 400 1 tmux DISPLAY=:0; mkproc 401 400 bash DISPLAY=:0; : >"$T/locks/who/401"; mkproc 402 401 flock DISPLAY=:0; mkproc 403 402 0100152000022000 DISPLAY=:0; idle 5; run status
 check "a game under a lock.sh with no agent variable is an agent's run" "[ \"\$(first)\" = unknown ] && [ \"\$(line 'agent apps on :0')\" = '010015200002200 pid 403, under lock.sh pid 401' ]"
+rm -f "$T/locks/who/401"
+base; mkproc 300 1 claude DISPLAY=:0; mkproc 401 300 bash DISPLAY=:0 CLAUDECODE=1; echo 'a person watches: the title screen' >"$T/locks/who/401"
+mkproc 402 401 0100152000022000 DISPLAY=:0 CLAUDECODE=1; idle 1500; run status
+check "a game under a lock.sh labelled 'a person watches...' is theirs, though an agent started it: present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = '010015200002200 pid 402 (lock.sh pid 401: a person watches: the title screen)' ] && [ \"\$(line 'agent apps on :0')\" = none ]"
+echo 'the forest, watched' >"$T/locks/who/401"; LOCK_WATCHED='the forest' run status
+check "LOCK_WATCHED sets the label prefix, as in lock.sh" "[ \"\$(first)\" = present ] && grep -q '^their apps: 010015200002200 pid 402 (lock.sh pid 401: the forest, watched)' <<<\"\$out\""
 rm -f "$T/locks/who/401"
 base; mkproc 500 1 grok DISPLAY=:0; mkproc 501 500 python3 DISPLAY=:0; mkproc 502 501 retroarch DISPLAY=:0; idle 5; run status
 check "a game under grok is an agent's run" "[ \"\$(line 'agent apps on :0')\" = 'retroarch pid 502, under grok pid 500' ]"

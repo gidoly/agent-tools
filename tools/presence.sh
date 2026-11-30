@@ -34,6 +34,7 @@ STATE_FILE=$STATE_DIR/state
 PROC=${PRESENCE_PROC:-/proc}
 SYS=${PRESENCE_SYS:-/sys}
 LOCK_WHO=${CLAUDE_LOCK_DIR:-$HOME/.local/state/claude-locks}/who # machine-lock's holders, one file per pid
+WATCHED=${LOCK_WATCHED:-a person watches} # lock.sh's label prefix of a game a person plays: theirs, whoever started it
 if [ -n "${PRESENCE_NOW:-}" ]; then NOW=$PRESENCE_NOW; else printf -v NOW '%(%s)T' -1; fi
 
 die() { echo "presence: $*" >&2; exit 2; }
@@ -284,6 +285,20 @@ ppid_of() { # PID: PP gets its parent
         [[ $l =~ ^PPid:[[:space:]]*([0-9]+) ]] && { PP=${BASH_REMATCH[1]}; return; }
     done 2>/dev/null <"$PROC/$1/status"
 }
+watched_mark() { # PID: WMARK names the lock.sh above it whose label starts with WATCHED, empty when none does. The
+    # nearest lock.sh decides: an agent starts the game a person watches, so its environment says nothing
+    local p=$1 n=0 l
+    WMARK=""
+    while [ -n "$p" ] && [ "$p" -gt 1 ] && [ $n -lt 64 ]; do
+        if [ -e "$LOCK_WHO/$p" ]; then
+            l=""; read -r l 2>/dev/null <"$LOCK_WHO/$p"
+            [[ $l == "$WATCHED"* ]] && WMARK="lock.sh pid $p: $l"
+            return
+        fi
+        ppid_of "$p"
+        p=$PP n=$((n + 1))
+    done
+}
 agent_mark() { # PID, its environment in ENVL: MARK says why it is an agent's run, empty when it is not
     local x p=$1 n=0
     MARK=""
@@ -314,7 +329,8 @@ probe_apps() { # HIS_GAMES, HIS_BUSY (theirs, on their display), AGENT_ON and AG
             mapfile -d '' -t args 2>/dev/null <"$PROC/$pid/cmdline"
             for x in "${args[@]}"; do [[ $x == AppId=* ]] && name="steam ${x} (reaper pid $pid)"; done
         fi
-        agent_mark "$pid"
+        watched_mark "$pid"
+        if [ -n "$WMARK" ]; then MARK="" name+=" ($WMARK)"; else agent_mark "$pid"; fi
         if [ -n "$MARK" ]; then
             if [ "$d" = "$DISP" ]; then AGENT_ON+=("$name, $MARK"); else AGENT_ELSE+=("$name on ${d:-no display}"); fi
         elif [ "$d" = "$DISP" ] || [ -n "$wl" ]; then # an unmarked run on another display is on no one's screen
