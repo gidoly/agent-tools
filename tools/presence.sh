@@ -92,7 +92,7 @@ read_word() {
     else W_LINE="$head, ended $(at "$until") ($(span $((NOW - until))) ago), so the signals decide"; fi
 }
 
-# This user's processes (COMM_OF), and the desktop session's: S_NAME S_BUS S_DISPLAY S_XAUTH S_ID, or S_MISSING
+# This user's processes (COMM_OF), and the desktop session's: S_NAME S_BUS S_DISPLAY S_WAYLAND S_XAUTH S_ID, or S_MISSING
 scan() {
     declare -gA COMM_OF=()
     local p c pid n t f best="" bestt=-1
@@ -115,13 +115,14 @@ scan() {
         done
         [ -n "$best" ] && break
     done
-    S_NAME="" S_BUS="" S_DISPLAY="" S_XAUTH="" S_ID="" S_MISSING=""
+    S_NAME="" S_BUS="" S_DISPLAY="" S_WAYLAND="" S_XAUTH="" S_ID="" S_MISSING=""
     if [ -z "$best" ]; then S_MISSING="none of $SESSION_COMMS runs as uid $UID"; return; fi
     S_NAME="${COMM_OF[$best]} pid $best"
     readenv "$best"
     envv S_BUS DBUS_SESSION_BUS_ADDRESS
     envv S_DISPLAY DISPLAY
     S_DISPLAY=${S_DISPLAY%.[0-9]*} # :0.0 is :0
+    envv S_WAYLAND WAYLAND_DISPLAY
     envv S_XAUTH XAUTHORITY
     envv S_ID XDG_SESSION_ID
 }
@@ -333,7 +334,8 @@ probe_apps() { # HIS_GAMES, HIS_BUSY (theirs, on their display), AGENT_ON and AG
         if [ -n "$WMARK" ]; then MARK="" name+=" ($WMARK)"; else agent_mark "$pid"; fi
         if [ -n "$MARK" ]; then
             if [ "$d" = "$DISP" ]; then AGENT_ON+=("$name, $MARK"); else AGENT_ELSE+=("$name on ${d:-no display}"); fi
-        elif [ "$d" = "$DISP" ] || [ -n "$wl" ]; then # an unmarked run on another display is on no one's screen
+        elif [ "$d" = "$DISP" ] || { [ -n "$wl" ] && [ "$wl" = "$S_WAYLAND" ]; }; then
+            # an unmarked run on another display or another compositor (a headless kwin --virtual) is on no one's screen
             if [ $kind = game ]; then HIS_GAMES+=("$name"); else HIS_BUSY+=("$name"); fi
         fi
     done

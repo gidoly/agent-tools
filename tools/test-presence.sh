@@ -139,6 +139,12 @@ base; mkproc 500 1 grok DISPLAY=:0; mkproc 501 500 python3 DISPLAY=:0; mkproc 50
 check "a game under grok is an agent's run" "[ \"\$(line 'agent apps on :0')\" = 'retroarch pid 502, under grok pid 500' ]"
 base; mkproc 600 1 0100152000022000 DISPLAY=:78; idle 1500; run status
 check "an unmarked game on another display is not theirs: away, long suites yes" "[ \"\$(first)\" = away ] && [ \"\$(line 'their apps')\" = none ] && [ \"\$(line 'long suites')\" = yes ]"
+base; mkproc 650 1 0100152000022000 DISPLAY=:78 WAYLAND_DISPLAY=wayland-9; idle 1500; run status
+check "an unmarked game on another compositor (WAYLAND_DISPLAY wayland-9, not theirs) is not theirs: away" "[ \"\$(first)\" = away ] && [ \"\$(line 'their apps')\" = none ]"
+base; printf 'WAYLAND_DISPLAY=wayland-1\0' >>"$FK/proc/100/environ"
+mkproc 660 1 retroarch WAYLAND_DISPLAY=wayland-1; idle 1500; run status
+check "their native Wayland game on their compositor's wayland-1 (no DISPLAY): present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = 'retroarch pid 660' ]"
+base; mkproc 600 1 0100152000022000 DISPLAY=:78; idle 1500
 mkproc 610 1 claude DISPLAY=:0; mkproc 611 610 0100152000022000 DISPLAY=:78 CLAUDECODE=1
 printf '   array [\n      struct {\n         string "SDL Application"\n         string "Playing a game"\n      }\n   ]\n' >"$FK/ListInhibitions"; run status
 check "a held screen with an agent's game on an Xvfb: unknown, and the why names that game" "[ \"\$(first)\" = unknown ] && grep -q \"^why: no input for 1500 s, but SDL Application (Playing a game) holds the screen on (an agent's game runs elsewhere and may be the one holding it: 010015200002200 pid 611 on :78)\" <<<\"\$out\""
