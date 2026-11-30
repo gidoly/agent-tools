@@ -240,7 +240,7 @@ def main():
     role, _ = fgx.roles(samples, prog, code)
 
     def group(tid):
-        n = names.get(tid, "?")
+        n = fgx.thread_name(names.get(tid, "?"))
         return "guest" if role.get(tid) == "game" or n == "guest" else n
 
     if not switches:
@@ -378,7 +378,7 @@ def main():
                + f": the writes put the run's zero within {late[len(late) // 2] / 1e6:.2f} ms of each other at the median, "
                f"{late[-1] / 1e6:.2f} ms at most (each seen a little after it landed; the earliest is taken). "
                f"Running, waiting for a CPU and blocked come from perf's switch events; what ran from its samples "
-               f"(user mode, {busy_n / (last - first + 1):.1f} samples a frame in the busiest thread, {names.get(busy_tid, '?')}: "
+               f"(user mode, {busy_n / (last - first + 1):.1f} samples a frame in the busiest thread, {fgx.thread_name(names.get(busy_tid, '?'))}: "
                f"a group's mix is read over many frames).")
     rep.append("")
     rep.append("## Each thread group, slow frames against the others (ms a frame)")
