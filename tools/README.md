@@ -113,6 +113,12 @@ grows with the rate.
   comes). Gate test `tools/test-frame-blame.sh`.
 - `tools/fgx.py report|srcmap|compile ...` where the samples go: each one's category (game code, the runtime's parts,
   system libraries by their caller), the folded stacks (fgx/all.folded) and a report. Gate test `tools/test-fgx.sh`.
+- `tools/snx-log.py [--from S] [--to S] LOG...` the numbers of ScarletNX game logs of an A/B comparison, a row a run and
+  a row a build (`PREFIX-N-BUILD.log`): the median fps of the `perf:` lines in the window, the frames over 50 ms, the
+  renderer thread's ms a present, the ns a draw of each `draw_timing` phase (resolved there and made ahead apart), the
+  1-minute load from LOG's `.load`, FATAL lines and crashes; each build's median and spread, and the runs' order
+  (A B B A). Refuses a missing log, a window with no `perf:` line, a bad `--from` or `--to`. Gate test
+  `tools/test-snx-log.sh`.
 - `tools/frame-chart.py [--window S E | --frames F L] [--limit FPS] [--memory CSV] [--hist] --out FILE.png LABEL=RUN...`
   a game's frame times, a series a run: each frame on one scale, the percentile curve and the table (p50 to p99.9,
   frames over 50 and 100 ms; `--limit` adds the slowest second's fps). Colours from `tools/chart_style.py` (validated,
