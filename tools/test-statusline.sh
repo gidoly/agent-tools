@@ -58,6 +58,11 @@ check "the account label is in no saved file" '! grep -rq acct-label-x "$T/usage
 hot=$(jq -c '.context_window.used_percentage = 80 | .rate_limits.five_hour.used_percentage = 9 | .cost.total_duration_ms = 5400000' <<<"$dj")
 out=$(printf '%s' "$hot" | STATUSLINE_DETAIL=1 STATUSLINE_COLOR=1 LOCK=$T/lock run)
 check "colors: the context red from 75%, the 5h quota above 0, 1h30m, the lock after them" '[[ $(sed -n 2p <<<"$out") == $(printf "\e[31m")"[########--] 80%"$(printf "\e[0m")" | 1h30m | "*"| 5h 9% | cpu free | gpu free" ]]'
+wk=$(jq -c '.rate_limits = {"five_hour":{"used_percentage":9},"seven_day":{"used_percentage":41}}' <<<"$dj")
+out=$(printf '%s' "$wk" | STATUSLINE_DETAIL=1 STATUSLINE_WEEK=1 run)
+check "STATUSLINE_WEEK=1: the 7-day quota after the 5-hour one" '[[ $(sed -n 2p <<<"$out") == *"| 5h 9% | 7d 41%" ]]'
+out=$(printf '%s' "$wk" | STATUSLINE_DETAIL=1 run)
+check "without it, no 7-day quota on the detail lines" '[[ $(sed -n 2p <<<"$out") != *"7d"* ]]'
 out=$(printf '%s' "$dj" | run)
 check "no detail lines unless asked" '[ "$(wc -l <<<"$out")" = 1 ]'
 [ $fail = 0 ] && echo "statusline: passed"

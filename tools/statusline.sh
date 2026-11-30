@@ -20,6 +20,7 @@
 #                         account label; then a context bar, the session's time and cost, the lines added and removed,
 #                         the 5-hour quota when above 0, and the task, builds, lock and bots
 #   STATUSLINE_ACCOUNT    a label for the account, shown on the first of those lines only; it is written to no file
+#   STATUSLINE_WEEK       1 shows the 7-day quota on the detail lines too, after the 5-hour one
 #   STATUSLINE_COLOR      1 colors the detail lines: the model bold, the branch magenta, the context green, yellow from
 #                         50% and red from 75%
 set -u
@@ -104,7 +105,7 @@ model=$(printf '%s' "$input" | jq -r '.model.display_name // "?"' 2>/dev/null)
 printf '%s\n' "$cb$model$c0${where:+ | $where}${STATUSLINE_ACCOUNT:+ | $STATUSLINE_ACCOUNT}"
 pct=$(printf '%s' "$input" | jq -r '.context_window.used_percentage // empty' 2>/dev/null)
 cc=$(color_of "${pct:-0}")
-detail=$(printf '%s' "$input" | jq -r --arg cc "$cc" --arg c0 "$c0" '
+detail=$(printf '%s' "$input" | jq -r --arg cc "$cc" --arg c0 "$c0" --arg week "${STATUSLINE_WEEK:-0}" '
   def dur: (. // 0) / 1000 | floor | if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor)m"
            else "\(. / 60 | floor)m\(. % 60)s" end;
   (.context_window.used_percentage // null) as $c
@@ -113,5 +114,7 @@ detail=$(printf '%s' "$input" | jq -r --arg cc "$cc" --arg c0 "$c0" '
       (.cost.total_duration_ms | dur),
       (if .cost.total_cost_usd == null then empty else "$\(.cost.total_cost_usd * 100 | round / 100)" end),
       "+\(.cost.total_lines_added // 0) -\(.cost.total_lines_removed // 0)",
-      (.rate_limits.five_hour.used_percentage // 0 | if . > 0 then "5h \(.)%" else empty end) ] | join(" | ")' 2>/dev/null) || exit 0
+      (.rate_limits.five_hour.used_percentage // 0 | if . > 0 then "5h \(.)%" else empty end),
+      (if $week == "1" and .rate_limits.seven_day.used_percentage != null then "7d \(.rate_limits.seven_day.used_percentage)%"
+       else empty end) ] | join(" | ")' 2>/dev/null) || exit 0
 printf '%s\n' "$detail$more"

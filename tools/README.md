@@ -71,7 +71,8 @@ These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
   machine lock's line (`STATUSLINE_LOCK`, lock.sh beside it by default) and the bots' mode lines (`STATUSLINE_BOT_LINE`,
   files with a colon between two). `STATUSLINE_DETAIL=1` gives two lines instead: the model, the folder, the git branch (`*`
   with tracked changes) and `STATUSLINE_ACCOUNT`, a label written to no file; then a context bar, the session's time and
-  cost, the lines added and removed, the 5-hour quota when above 0, and the rest. `STATUSLINE_COLOR=1` colors them (the
+  cost, the lines added and removed, the 5-hour quota when above 0 (and the 7-day one with `STATUSLINE_WEEK=1`), and the
+  rest. `STATUSLINE_COLOR=1` colors them (the
   context green, yellow from 50% and red from 75%). It saves the JSON Claude Code sends (`STATUSLINE_DIR`, `$CLAUDE_CONFIG_DIR/usage`
   by default), the last one and one per session, and a short `usage.json` for bots that report the quota
   (`STATUSLINE_USAGE`, `~/.local/state/claude/usage.json`); a broken input replaces nothing. Gate test
