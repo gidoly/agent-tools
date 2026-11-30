@@ -87,7 +87,8 @@ tools/frame-blame.py RUN_A
 tools/frame-chart.py --out frames.png "main=RUN_A" "with the change=RUN_B"
 ```
 
-The occupancy is a mean over thousands of frames, and perf's default 199 samples a second is enough for it. A timeline
+The occupancy is a mean over thousands of frames, and `game-profile.sh`'s default of 199 samples a second (perf's
+own default is 4000) is enough for it. A timeline
 looks at a few frames, where a short running stretch at 199 Hz often holds no sample and is drawn hatched; record those
 runs at about 2000 a second (`PROFILE_PERF_FREQ=1999` in `game-profile.sh`) over a short window (10 s), since the data
 grows with the rate.

@@ -91,6 +91,7 @@ check "main blocked in the queue's wait, named by its last sample before, once a
 check "blocked.csv: every row the report cuts, over the whole window too: main 39 ms in the slow frame, 9 in the others, 9.388 over all 77" 'b=$(tr -d "\r" <"$R/blame/blocked.csv") && grep -qx "main,plat_wait_word < gq_read_wait < main,9.388,1.000,39.000,1.000,8.999,1.000" <<<"$b" && grep -qx "GPU,tex_check < gpu_thread,4.935,0.987,0.000,0.000,5.000,1.000" <<<"$b" && head -1 <<<"$b" | grep -qx "group,blocked_in,ms_a_frame,times_a_frame,ms_a_slow_frame,times_a_slow_frame,ms_a_frame_others,times_a_frame_others"'
 check "what ran: the GPU thread in tex_check, the guest thread in game code" 'grep -q "| GPU | \`tex_check (runtime: Vulkan renderer)\` | 100.0 | 100.0 |" "$R/blame/report.md" && grep -q "| guest | \`game code (game code)\` |" "$R/blame/report.md"'
 check "the slowest frame first in its table, each main group's run/CPU wait/blocked" 'grep -A3 "^## The slowest frames" "$R/blame/report.md" | tail -1 >/dev/null; grep -q "^| 0.49 | 40.0 | 35/2/3 \`tex_check\` | 1/0/39 \`plat_wait_word\` |" "$R/blame/report.md"'
+check "the sampling rate is the run's own (a sample a frame a thread here), not a fixed 199 Hz" 'grep -q "user mode, 1.0 samples a frame in the busiest thread, " "$R/blame/report.md" && ! grep -q "199 Hz" "$R/blame/report.md"'
 check "blame.png is a PNG" '[ "$(head -c 8 "$R/blame/blame.png" | od -An -tx1 | tr -d " \n")" = 89504e470d0a1a0a ]'
 
 # a line at a time: each write lands in the present of the frame it wrote, the same zero
