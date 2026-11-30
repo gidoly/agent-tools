@@ -24,7 +24,11 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 # request is followed in the kernel's view of the locks (inkernel) or in status before the next step.
 lk() { timeout 30 bash "$L" "$@"; }
 stamp() { echo "date +%s.%N > '$T/$1'"; } # NAME: a command that writes the time to T/NAME
-before() { [ -s "$T/$1" ] && [ -s "$T/$2" ] && [ "$(echo "$(cat "$T/$1") < $(cat "$T/$2")" | bc)" = 1 ]; }
+before() { # A B: the time in T/A is before the one in T/B. awk compares the seconds, then the nanoseconds: a double
+    # holds no 19 digits, and bc is not on every machine
+    [ -s "$T/$1" ] && [ -s "$T/$2" ] && awk -v a="$(cat "$T/$1")" -v b="$(cat "$T/$2")" 'BEGIN { split(a, x, "."); split(b, y, ".")
+        exit !(x[1] + 0 < y[1] + 0 || (x[1] + 0 == y[1] + 0 && x[2] + 0 < y[2] + 0)) }'
+}
 wait_for() { # CONDITION: up to 20 s for it to hold
     local end=$((SECONDS + 20))
     until eval "$1"; do
@@ -107,6 +111,13 @@ inkernel() { # LOCK HOW KIND: how many hold (HOLDS) or wait for (waits) T's LOCK
     awk -v k="$(printf '%02x:%02x:%s' "${m%:*}" "${m#*:}" "$(stat -L -c %i "$T/$1.lock")")" -v how="$2" -v t="$3" '
         ($2 == "->") == (how == "waits") && ($2 == "->" ? $5 : $4) == t && ($2 == "->" ? $7 : $6) == k { n++ }
         END { print n + 0 }' /proc/locks
+}
+
+case_before() { # before, which reads the order of events in every case, compares the times exactly, with no bc
+    mkdir -p "$T/who" "$T/prio" # no lock.sh runs here, and the check after each case reads them
+    echo 1796000000.000000001 > "$T/t1"; echo 1796000000.000000002 > "$T/t2"; echo 1795999999.999999999 > "$T/t0"
+    check "before: one nanosecond apart, in order" "before t1 t2 && before t0 t1"
+    check "before: not out of order, and not equal" "! before t2 t1 && ! before t1 t1 && ! before t1 t0"
 }
 
 case_share() { # shared builds overlap, a measurement excludes them
@@ -1096,7 +1107,7 @@ case_slots_live() { # lock.sh slots N sets the count for every request from then
     check "slots 3 mends it (exit $rc): $(cat "$T/out")" "[ $rc = 0 ] && grep -qF \"(was 'bad', which no call took)\" '$T/out' && lk build true"
 }
 
-cases="wait_free share gpu_basic yield misc leftover fd superblock
+cases="before wait_free share gpu_basic yield misc leftover fd superblock
     refuse low_measure low_load running high_measure equal fifo file gpu race shared stale gpu_kill gpu_shared
     busy notice hold patience retry behind minutes gpu_wait gpu_backoff split split_gpu_shared gap gap_line gap_full
     drain load_wait nice badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
