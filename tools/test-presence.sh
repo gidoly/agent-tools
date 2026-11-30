@@ -116,8 +116,8 @@ printf '   array [\n      struct {\n         string "firefox"\n         string "
 run status
 check "idle 1500 s with a video holding the screen on: unknown, names it" "[ \"\$(first)\" = unknown ] && [ \"\$(line why)\" = 'no input for 1500 s, but firefox (Playing video) holds the screen on' ]"
 
-base; idle 1500; mkproc 200 120 0100152000022000 DISPLAY=:0; run status
-check "their recompiled game with idle 1500 s (a pad): present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = '010015200002200 pid 200' ]"
+base; idle 1500; mkproc 200 120 0100aaaabbbb0000 DISPLAY=:0; run status
+check "their recompiled game with idle 1500 s (a pad): present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = '0100aaaabbbb000 pid 200' ]"
 base; mkproc 210 110 reaper DISPLAY=:0 SteamAppId=1145360; printf 'reaper\0SteamLaunch\0AppId=1145360\0--\0game\0' >"$FK/proc/210/cmdline"; idle 4000; run status
 check "a Steam game (reaper) names its AppId and makes them present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = 'steam AppId=1145360 (reaper pid 210)' ]"
 
@@ -126,28 +126,28 @@ check "an agent's emulator on :0 with idle 10 s: unknown (it resets the clock)" 
 check "the agent's emulator is listed as an agent's, not theirs" "[ \"\$(line 'their apps')\" = none ] && [ \"\$(line 'agent apps on :0')\" = 'eden-cli pid 302, CLAUDECODE in its environment' ]"
 idle 100; run status
 check "the same with idle 100 s (over the 35 s tickle): present" "[ \"\$(first)\" = present ]"
-base; mkproc 400 1 tmux DISPLAY=:0; mkproc 401 400 bash DISPLAY=:0; : >"$T/locks/who/401"; mkproc 402 401 flock DISPLAY=:0; mkproc 403 402 0100152000022000 DISPLAY=:0; idle 5; run status
-check "a game under a lock.sh with no agent variable is an agent's run" "[ \"\$(first)\" = unknown ] && [ \"\$(line 'agent apps on :0')\" = '010015200002200 pid 403, under lock.sh pid 401' ]"
+base; mkproc 400 1 tmux DISPLAY=:0; mkproc 401 400 bash DISPLAY=:0; : >"$T/locks/who/401"; mkproc 402 401 flock DISPLAY=:0; mkproc 403 402 0100aaaabbbb0000 DISPLAY=:0; idle 5; run status
+check "a game under a lock.sh with no agent variable is an agent's run" "[ \"\$(first)\" = unknown ] && [ \"\$(line 'agent apps on :0')\" = '0100aaaabbbb000 pid 403, under lock.sh pid 401' ]"
 rm -f "$T/locks/who/401"
 base; mkproc 300 1 claude DISPLAY=:0; mkproc 401 300 bash DISPLAY=:0 CLAUDECODE=1; echo 'a person watches: the title screen' >"$T/locks/who/401"
-mkproc 402 401 0100152000022000 DISPLAY=:0 CLAUDECODE=1; idle 1500; run status
-check "a game under a lock.sh labelled 'a person watches...' is theirs, though an agent started it: present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = '010015200002200 pid 402 (lock.sh pid 401: a person watches: the title screen)' ] && [ \"\$(line 'agent apps on :0')\" = none ]"
+mkproc 402 401 0100aaaabbbb0000 DISPLAY=:0 CLAUDECODE=1; idle 1500; run status
+check "a game under a lock.sh labelled 'a person watches...' is theirs, though an agent started it: present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = '0100aaaabbbb000 pid 402 (lock.sh pid 401: a person watches: the title screen)' ] && [ \"\$(line 'agent apps on :0')\" = none ]"
 echo 'the forest, watched' >"$T/locks/who/401"; LOCK_WATCHED='the forest' run status
-check "LOCK_WATCHED sets the label prefix, as in lock.sh" "[ \"\$(first)\" = present ] && grep -q '^their apps: 010015200002200 pid 402 (lock.sh pid 401: the forest, watched)' <<<\"\$out\""
+check "LOCK_WATCHED sets the label prefix, as in lock.sh" "[ \"\$(first)\" = present ] && grep -q '^their apps: 0100aaaabbbb000 pid 402 (lock.sh pid 401: the forest, watched)' <<<\"\$out\""
 rm -f "$T/locks/who/401"
 base; mkproc 500 1 grok DISPLAY=:0; mkproc 501 500 python3 DISPLAY=:0; mkproc 502 501 retroarch DISPLAY=:0; idle 5; run status
 check "a game under grok is an agent's run" "[ \"\$(line 'agent apps on :0')\" = 'retroarch pid 502, under grok pid 500' ]"
-base; mkproc 600 1 0100152000022000 DISPLAY=:78; idle 1500; run status
+base; mkproc 600 1 0100aaaabbbb0000 DISPLAY=:78; idle 1500; run status
 check "an unmarked game on another display is not theirs: away, long suites yes" "[ \"\$(first)\" = away ] && [ \"\$(line 'their apps')\" = none ] && [ \"\$(line 'long suites')\" = yes ]"
-base; mkproc 650 1 0100152000022000 DISPLAY=:78 WAYLAND_DISPLAY=wayland-9; idle 1500; run status
+base; mkproc 650 1 0100aaaabbbb0000 DISPLAY=:78 WAYLAND_DISPLAY=wayland-9; idle 1500; run status
 check "an unmarked game on another compositor (WAYLAND_DISPLAY wayland-9, not theirs) is not theirs: away" "[ \"\$(first)\" = away ] && [ \"\$(line 'their apps')\" = none ]"
 base; printf 'WAYLAND_DISPLAY=wayland-1\0' >>"$FK/proc/100/environ"
 mkproc 660 1 retroarch WAYLAND_DISPLAY=wayland-1; idle 1500; run status
 check "their native Wayland game on their compositor's wayland-1 (no DISPLAY): present" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = 'retroarch pid 660' ]"
-base; mkproc 600 1 0100152000022000 DISPLAY=:78; idle 1500
-mkproc 610 1 claude DISPLAY=:0; mkproc 611 610 0100152000022000 DISPLAY=:78 CLAUDECODE=1
+base; mkproc 600 1 0100aaaabbbb0000 DISPLAY=:78; idle 1500
+mkproc 610 1 claude DISPLAY=:0; mkproc 611 610 0100aaaabbbb0000 DISPLAY=:78 CLAUDECODE=1
 printf '   array [\n      struct {\n         string "SDL Application"\n         string "Playing a game"\n      }\n   ]\n' >"$FK/ListInhibitions"; run status
-check "a held screen with an agent's game on an Xvfb: unknown, and the why names that game" "[ \"\$(first)\" = unknown ] && grep -q \"^why: no input for 1500 s, but SDL Application (Playing a game) holds the screen on (an agent's game runs elsewhere and may be the one holding it: 010015200002200 pid 611 on :78)\" <<<\"\$out\""
+check "a held screen with an agent's game on an Xvfb: unknown, and the why names that game" "[ \"\$(first)\" = unknown ] && grep -q \"^why: no input for 1500 s, but SDL Application (Playing a game) holds the screen on (an agent's game runs elsewhere and may be the one holding it: 0100aaaabbbb000 pid 611 on :78)\" <<<\"\$out\""
 base; mkproc 620 1 retroarch DISPLAY=:0.0; idle 1500; run status
 check "their game on :0.0 is on :0" "[ \"\$(first)\" = present ] && [ \"\$(line 'their apps')\" = 'retroarch pid 620' ]"
 base; mkproc 700 1 obs DISPLAY=:0; idle 1500; run status

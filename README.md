@@ -14,8 +14,9 @@ Each one runs on any machine that builds ScarletNX, and each has a gate test bes
 - **No machine in the code.** A path comes from a variable or an argument, never from a home folder. The build area
   is `SNX_AREA`.
 - **No game names.** A game is named by its tag (ScarletNX's `tools/game_tag.py`), never by its title, nickname or
-  title ID, in code, tests, commits and pull requests. The tables of games a tool plays stay on each machine: this
-  repository carries their format and an example.
+  title ID, in code, tests, commits and pull requests; a test that needs an ID-shaped name uses the made-up
+  `0100aaaabbbb0000` (`tools/test-no-title-ids.sh` refuses any other). The tables of games a tool plays stay on each
+  machine: this repository carries their format and an example.
 - **Errors show.** A refused value is named with the one in effect. Nothing falls back quietly.
 - **A fix ships its test**, which fails without the fix.
 
