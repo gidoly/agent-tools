@@ -421,10 +421,11 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
         cpu[rr][0] += ut - u0
         cpu[rr][1] += stt - s0
         cpu[rr][2] += 1
+    comm = {s.tid: s.comm for s in samples}
     with open(os.path.join(outdir, "roles.tsv"), "w") as o:
         o.write("# tid\tcomm\trole\tentries seen (samples)\n")
         for tid in sorted(role):
-            o.write(f"{tid}\t{samples[0].comm}\t{role[tid]}\t"
+            o.write(f"{tid}\t{comm[tid]}\t{role[tid]}\t"
                     + " ".join(f"{e}:{n}" for e, n in entry[tid].most_common()) + "\n")
     cats = list(COLORS)[:-1]
     split = collections.Counter()  # category -> CPU seconds
