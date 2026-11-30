@@ -167,6 +167,40 @@ kill $st; wait $st
 check "stamps: one line a write, sizes in 1024-byte blocks while frames were drawn, the newlines counted" '[ "$(awk "\$2 > 0 && \$2 % 1024" "$S/flushes.txt" | wc -l)" -le 1 ] && [ "$(awk "\$2 > 0" "$S/flushes.txt" | wc -l)" -ge 7 ] && [ "$(tail -1 "$S/flushes.txt" | cut -d" " -f3)" = 401 ]'
 out=$(python3 -I "$TOOLS/frame-stamps.py" "$S/a" "$S/b" --pid x 2>&1); rc=$?
 check "stamps: a --pid that is no number is refused" '[ $rc = 2 ] && has "--pid x is not a process number" "$out"'
+# ---- a ScarletNX run folder: no overlay layer, the frames from the game log's perf lines (runlog.py) ----
+S=$T/snx
+cp -a "$T/keep" "$S" && rm -f "$S/frames.txt" "$S/flushes.txt" "$S/window.txt"
+python3 -I - "$S" <<'EOF'
+import sys
+S = sys.argv[1]
+Z = 1_000_000_000_000
+fr = [10_000] * 100
+fr[49] = 40_000
+ends = [0]
+for us in fr:
+    ends.append(ends[-1] + us)
+# a perf line at 0, 20, 40, 60, 80 and 100 presents, each seen 0.2 ms after the present, other lines between
+log, st, size = [], [], 0
+for n in (0, 20, 40, 60, 80, 100):
+    for line in ("vulkan: a line between\n", f"perf: 50.0 frames a second over 5.0 s ({n} shown in all)\n"):
+        size += len(line.encode())
+        log.append(line)
+    st.append(f"{Z + ends[n] * 1000 + 200_000} {size} {len(log)} 0\n")
+open(f"{S}/game.log", "w").write("".join(log))
+open(f"{S}/log-stamps.txt", "w").write("".join(st))
+EOF
+B "$S"
+check "a run folder with no frames.txt: the frames from the game log, the source said on stdout and in the report" '[ $rc = 0 ] && has "Frame source: the game log'"'"'s perf: lines (6 placed on CLOCK_MONOTONIC by log-stamps.txt, about 5 s apart)" "$out" && grep -q "Frame source: the game log" "$S/blame/report.md"'
+check "the game log: frames 41 to 60 are equal parts of their window (230 ms over 20), no window.txt: every frame" 'grep -q "^41,0.400,11.500,0," "$S/blame/frames.csv" && [ "$(tail -n +2 "$S/blame/frames.csv" | wc -l)" = 100 ]'
+S2=$T/snx2
+cp -a "$T/keep" "$S2" && rm -f "$S2/frames.txt" "$S2/flushes.txt" "$S2/window.txt"
+B "$S2"
+check "a run folder with neither frames.txt nor game.log is refused, naming both" '[ $rc = 1 ] && has "has neither frames.txt (the overlay layer" "$out" && has "nor game.log and log-stamps.txt" "$out"'
+printf 'perf: 50.0 frames a second over 5.0 s (10 shown in all)\n' > "$S2/game.log"
+echo "1000 60 1 0" > "$S2/log-stamps.txt"
+B "$S2"
+check "a game log with one perf line placed is refused, saying two are needed" '[ $rc = 1 ] && has "1 perf lines, 1 of them placed by" "$out" && has "two are needed" "$out"'
+
 # ---- stall-sampler.py on a made-up /proc: a thread in D on a ZFS read that takes major faults while no frame comes ----
 F=$T/fp
 mkdir -p "$F/proc/77/task/11" "$F/proc/77/task/12"

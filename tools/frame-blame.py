@@ -25,6 +25,9 @@ stretches a frame over the window, in the slow frames and in the others), report
 groups whose running and blocked time grow most in the slow frames; then the alignment, the groups slow against the
 others, where they blocked, what ran, the slowest frames) and blame.png (frame times with the slow ones marked; per
 main thread group its running and waiting ms each frame).
+A ScarletNX run folder (tools/README.md) with no frames.txt gives the frames from its game.log and log-stamps.txt
+instead (runlog.py: each 5 s window of the runtime's perf lines cut into equal frames), and window.txt is optional
+there (every frame, without it). The report and stdout name the frame source.
 Exit 1, saying why, when a file is missing or holds no window, or no write of frames.txt can be placed; 2 on a bad
 argument."""
 import bisect
@@ -38,6 +41,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fgx  # noqa: E402
+import runlog  # noqa: E402
 
 SLOW = 1.5  # a slow frame: this many times the window's median frame time, or more
 BEFORE_NS = 10_000_000  # a blocked stretch is named by a sample at most this long before it
@@ -202,21 +206,45 @@ def main():
         print(__doc__, file=sys.stderr)
         sys.exit(2)
     d = sys.argv[1]
-    for f in ("frames.txt", "flushes.txt", "window.txt", "perf-script.txt.zst", "switches.txt.zst", "prog.txt",
-              "map/srcmap.tsv", "map/symtab.tsv"):
+    for f in ("perf-script.txt.zst", "switches.txt.zst", "prog.txt", "map/srcmap.tsv", "map/symtab.tsv"):
         if not os.path.exists(os.path.join(d, f)):
             fail(f"{d} has no {f}")
-    frames = read_frames(os.path.join(d, "frames.txt"))
-    ends = [0]
-    for us in frames:
-        ends.append(ends[-1] + us)  # ends[i]: frame i's end on the run's clock, us
-    anc, how, left = anchors(os.path.join(d, "flushes.txt"), frames)
-    if not anc:
-        fail(f"{d}/flushes.txt: no write lands on a frame of frames.txt")
-    zeros = sorted(t - ends[k] * 1000 for k, t in anc)
-    zero = zeros[0]
-    late = [z - zero for z in zeros]
-    first, last, wdesc = read_window(os.path.join(d, "window.txt"), ends)
+    if os.path.exists(os.path.join(d, "frames.txt")):  # the overlay layer's frames
+        for f in ("flushes.txt", "window.txt"):
+            if not os.path.exists(os.path.join(d, f)):
+                fail(f"{d} has no {f}")
+        frames = read_frames(os.path.join(d, "frames.txt"))
+        ends = [0]
+        for us in frames:
+            ends.append(ends[-1] + us)  # ends[i]: frame i's end on the run's clock, us
+        anc, how, left = anchors(os.path.join(d, "flushes.txt"), frames)
+        if not anc:
+            fail(f"{d}/flushes.txt: no write lands on a frame of frames.txt")
+        zeros = sorted(t - ends[k] * 1000 for k, t in anc)
+        zero = zeros[0]
+        late = [z - zero for z in zeros]
+        first, last, wdesc = read_window(os.path.join(d, "window.txt"), ends)
+        source = ("Frame source: the overlay layer's frames.txt. "
+                  f"Frames placed on perf's clock by {len(anc)} writes of frames.txt, the layer writing {how}"
+                  + (f" ({len(left)} writes of another size left out)" if left else "")
+                  + f": the writes put the run's zero within {late[len(late) // 2] / 1e6:.2f} ms of each other at the "
+                  f"median, {late[-1] / 1e6:.2f} ms at most (each seen a little after it landed; the earliest is taken).")
+    else:  # a ScarletNX run folder: the game log's perf lines
+        try:
+            got = runlog.log_frames(d)
+        except (OSError, ValueError) as e:
+            fail(str(e))
+        if got is None:
+            fail(f"{d} has neither frames.txt (the overlay layer's, with flushes.txt) nor game.log and log-stamps.txt "
+                 f"(a ScarletNX run folder's, tools/snx-profile-run.sh)")
+        zero, fends, how = got
+        ends = [0] + [(e - zero) / 1000 for e in fends]
+        frames = [ends[i] - ends[i - 1] for i in range(1, len(ends))]
+        if os.path.exists(os.path.join(d, "window.txt")):
+            first, last, wdesc = read_window(os.path.join(d, "window.txt"), ends)
+        else:
+            first, last, wdesc = 1, len(frames), f"every frame the game log places, {len(frames)}"
+        source = "Frame source: " + how
     pres = [zero + e * 1000 for e in ends]  # pres[i]: frame i's end on perf's clock, ns
     lo, hi = pres[first - 1], pres[last]
     ms = {i: frames[i - 1] / 1000 for i in range(first, last + 1)}
@@ -373,10 +401,7 @@ def main():
     busy_tid, busy_n = collections.Counter(s.tid for s in samples
                                            if first <= bisect.bisect_right(pres, round(s.time * 1e9), first - 1, last + 1) <= last
                                            ).most_common(1)[0]
-    rep.append(f"Frames placed on perf's clock by {len(anc)} writes of frames.txt, the layer writing {how}"
-               + (f" ({len(left)} writes of another size left out)" if left else "")
-               + f": the writes put the run's zero within {late[len(late) // 2] / 1e6:.2f} ms of each other at the median, "
-               f"{late[-1] / 1e6:.2f} ms at most (each seen a little after it landed; the earliest is taken). "
+    rep.append(f"{source} "
                f"Running, waiting for a CPU and blocked come from perf's switch events; what ran from its samples "
                f"(user mode, {busy_n / (last - first + 1):.1f} samples a frame in the busiest thread, {fgx.thread_name(names.get(busy_tid, '?'))}: "
                f"a group's mix is read over many frames).")
@@ -426,6 +451,7 @@ def main():
         f.write("\n".join(rep) + "\n")
     chart(os.path.join(out, "blame.png"), d, ms, slow, med, ends, acc, show)
     print(head)
+    print(source.split(". ")[0] + ".")
     print(os.path.join(out, "report.md"))
 
 
