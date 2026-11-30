@@ -120,6 +120,12 @@ check "PROG=CODE: the game's code DSO named apart from the runner's, 4/7 of the 
 check "PROG=CODE: the runner's frames are the runtime's (svc_wait: HLE kernel)" \
     near "$(gval 'runtime: HLE kernel (threads, sync, svc)')" "$(awk 'BEGIN{print 1/7}')"
 check "PROG=CODE: a thread with the game's code in its stacks is a game thread" grep -q $'^101\t.*\tgame\t' "$D/out-game/roles.tsv"
+# a runtime that names its threads (ScarletNX: "GPU renderer", "guest"): each row of roles.tsv has its own thread's name
+sed "s#^$P 100/102 #GPU renderer 100/102 #" "$D/script.txt" > "$D/named.txt"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/named.txt" "$D/t0.txt" "$D/t1.txt" 600 "$D/out-named" > /dev/null
+check "roles.tsv: a named thread's row has its own name, and its role is that name" \
+    grep -q $'^102\tGPU renderer\tGPU renderer\t' "$D/out-named/roles.tsv"
+check "roles.tsv: the other threads' rows keep the process's name" grep -q $'^101\t'"$P"$'\tgame\t' "$D/out-named/roles.tsv"
 python3 -I - "$A" "$D/script.txt" > "$D/times" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
