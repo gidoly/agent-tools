@@ -67,6 +67,13 @@ def running_ms(run):
     return out
 
 
+def frame_source(run):
+    """the frame source frame-blame.py's report names: the overlay layer's frames.txt or the game log's perf lines"""
+    m = re.search(r"Frame source: (the overlay layer's frames\.txt|the game log's perf: lines)",
+                  open(os.path.join(run, "blame", "report.md")).read())
+    return m.group(1) if m else "not said (a report of frame-blame.py from before it named one)"
+
+
 def frame_name(f):
     """a frame as the charts show it: the game's own code by what it is, never by its file's name (a title ID)"""
     return "[game code]" if re.fullmatch(r"\[.*_code\.so\]", f) else f
@@ -140,6 +147,7 @@ def main():
     data = []
     for label, run in runs:
         ms, rows = running_ms(run), folded(run)
+        print(f"thread-occupancy: {label}: frame source: {frame_source(run)}")
         data.append((label, ms, {t: split(rows[t]) for t in rows}))
     for t in threads:
         have = [label for label, ms, lv in data if t in ms and lv.get(t)]
