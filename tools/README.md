@@ -74,12 +74,36 @@ with DWARF stacks and its switch events on CLOCK_MONOTONIC, the overlay layer's 
 derive from them. `game-profile.sh` comes here with the measurement tools; until then each tool's `--help` lists the
 files it reads.
 
+A way to use them, on two runs to compare (a change against main, one setting on and off):
+
+```sh
+# 1. what fills each thread, a panel a run: the thread that runs nearly the whole frame is the one the frame waits on
+tools/thread-occupancy.py occ.png "main=RUN_A" "with the change=RUN_B"
+# 2. who waits on whom over a few frames, in the same colours
+tools/timeline.py RUN_A tl-a.png --at 10 --ms 90 --palette occ.palette.json
+tools/timeline.py RUN_B tl-b.png --at 10 --ms 90 --palette occ.palette.json
+# 3. the slow frames against the others, and the frame times side by side
+tools/frame-blame.py RUN_A
+tools/frame-chart.py --out frames.png "main=RUN_A" "with the change=RUN_B"
+```
+
+The occupancy is a mean over thousands of frames, and perf's default 199 samples a second is enough for it. A timeline
+looks at a few frames, where a short running stretch at 199 Hz often holds no sample and is drawn hatched; record those
+runs at about 2000 a second (`PROFILE_PERF_FREQ=1999` in `game-profile.sh`) over a short window (10 s), since the data
+grows with the rate.
+
 - `tools/thread-occupancy.py OUT.png LABEL=RUN... [--threads A,B] [--names N] [--title T]` each thread's running ms a
   frame (frame-blame.py's normal frames), split by the function nearest each sample's leaf among the thread's 12
   heaviest (its loops, inside over 60% of its samples, left out), a panel a run and one colour a function across them;
   the game's code shows as `[game code]`. Writes OUT.tsv (every run, thread and function) and OUT.palette.json. Refuses
   a run that lacks blame/report.md or fgx/all.folded (naming the file and what makes it), a thread named in
   `--threads` that no run has, `--names` outside 1 to 18. Gate test `tools/test-thread-occupancy.sh`.
+- `tools/timeline.py RUN OUT.png [--at S] [--ms MS] [--palette FILE] [--threads A,B] [--guests N] [--title T]` a row a
+  thread over a slice: running (cut between its samples, each piece coloured by its function as thread-occupancy.py
+  gives it; hatched where no sample fell), waiting for a CPU (switched out preempted) and blocked (switched out of its
+  own accord), from perf's switch events to the microsecond, with the presented frames dashed. Writes OUT.tsv (every
+  piece with its colour). Refuses a run that lacks a file (each named), a slice with no switch event, `--ms` outside
+  0 to 2000 or `--guests` over 16. Gate test `tools/test-timeline.sh`.
 - `tools/frame-blame.py RUN` what each thread did in each frame of the run's window and what the slow frames (1.5 times
   the median or more) hold that the others do not: running, waiting-for-a-CPU and blocked ms a frame per thread group,
   where each blocked, what ran. Writes RUN/blame/ (report.md, frames.csv, blocked.csv, blame.png). With
