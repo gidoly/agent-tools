@@ -400,15 +400,29 @@ case_gpu_shared() { # correctness runs share the GPU; an exclusive gpu run waits
     check "a gpu-shared run gives way to a gpu run that waits, as a build does to a measurement" "before x3 s4"
 }
 
-case_gpu_kill() { # the lock.sh of a gpu run, which holds the GPU, sent TERM while its command runs keeps it locked
-    lk gpu sh -c "$(hold_until g)" &
-    wait_for "[ -e '$T/g' ]"
-    pkill -TERM -f "^[^ ]*bash $L gpu sh -c touch '$T/g'"; rc=$?
-    lk gpu sh -c "$(stamp b)" &
-    wait_for "[ \$(inkernel gpu waits WRITE) = 1 ]"
-    go g; wait
-    check "a gpu run waits for one whose lock.sh got TERM while its command ran (pkill: $rc)" \
-        "[ $rc = 0 ] && before g.end b"
+case_gpu_kill() { # the lock.sh of a gpu, gpu-measure or measure run, which holds the locks, passes a TERM, INT or HUP it
+    # gets on to its command, and keeps the locks until the command has ended: a game told to end saves and quits, and
+    # nothing takes the GPU or the CPUs while it does. The command here notes the signal and runs on until its go file
+    local mode sig n other tp rc cp
+    for mode in "gpu TERM gt gpu" "gpu INT gi gpu" "gpu-measure HUP gm gpu" "measure INT mi build"; do
+        set -- $mode; mode=$1 sig=$2 n=$3 other=$4
+        # env: a job started with & has INT ignored, and a shell cannot trap a signal ignored when it started
+        LOAD_MAX=1000 env --default-signal=INT timeout 30 bash "$L" "$mode" sh -c "trap 'touch $T/$n.got' $sig; $(hold_until "$n")" & tp=$!
+        wait_for "[ -e '$T/$n' ]"
+        pkill -"$sig" -P "$tp"
+        check "$mode: its command gets the $sig sent to its lock.sh" "wait_for \"[ -e '$T/$n.got' ]\""
+        lk "$other" sh -c "$(stamp "$n.b")" &
+        if [ "$other" = gpu ]; then wait_for "[ \$(inkernel gpu waits WRITE) = 1 ]"; else wait_for "[ \$(inkernel cpu waits READ) = 1 ]"; fi
+        go "$n"; wait "$tp"; rc=$?; wait
+        check "$mode: a $other run waits for the command that got $sig to end, and the exit status is its (exit $rc)" \
+            "[ $rc = 0 ] && before $n.end $n.b"
+    done
+    LOAD_MAX=1000 timeout 30 bash "$L" measure sh -c "echo \$\$ > '$T/cmd.pid'; exec sleep 30" & tp=$!
+    wait_for "[ -s '$T/cmd.pid' ]"; cp=$(cat "$T/cmd.pid")
+    pkill -TERM -P "$tp"; wait "$tp"; rc=$?
+    check "measure: a command that does not catch TERM ends with it, and so does its lock.sh (exit $rc)" \
+        "[ $rc = 143 ] && ! kill -0 $cp 2>/dev/null"
+    kill "$cp" 2>/dev/null
 }
 
 case_stale() { # a mark left by a request that was killed holds nobody back, even once its pid is another's

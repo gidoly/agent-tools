@@ -52,7 +52,8 @@
 # LOCK_WATCHED is the label prefix of a game a person plays, which no build starts beside (default "a person watches").
 # LOCK_LABEL names what a command is in status (default: its command line). CLAUDE_LOCK_DIR moves the locks
 # (default ~/.local/state/claude-locks). LOCK_PROC_LOCKS reads a file in place of /proc/locks (the gate test's). The
-# exit status is the command's.
+# exit status is the command's. A TERM, INT or HUP to a measure, gpu, gpu-shared or gpu-measure lock.sh whose command
+# runs goes on to the command, and the locks stay held until it ends.
 set -u
 D=${CLAUDE_LOCK_DIR:-$HOME/.local/state/claude-locks}
 PROC_LOCKS=${LOCK_PROC_LOCKS:-/proc/locks} # the gate test gives a file of its own
@@ -734,6 +735,30 @@ take_cpu() { # the CPU lock exclusive on descriptor 8, with the CPUs busy under 
     done
 }
 
+fwd_child= # the pid of the command run_fwd runs
+fwd() { [ -z "$fwd_child" ] || kill -"$1" "$fwd_child" 2>/dev/null; } # SIGNAL: passed on to the command
+run_fwd() { # CMD...: runs CMD, with descriptors 7, 8, 9 and the slot's closed, and returns its exit status once it has
+    # ended. This process holds the locks, and `pkill -f lock.sh` finds it: a TERM, INT or HUP to it goes on to the
+    # command, and the locks stay held until the command has ended. Bash runs a trap only once its foreground command
+    # returns, so the command runs in the background, its standard input kept, with INT and QUIT, which bash ignores
+    # in a background job, set back
+    local rc
+    trap 'fwd TERM' TERM; trap 'fwd INT' INT; trap 'fwd HUP' HUP
+    (
+        trap - INT QUIT
+        [ -z "$slotfd" ] || exec {slotfd}>&-
+        exec "$@" 7>&- 8>&- 9>&-
+    ) <&0 &
+    fwd_child=$!
+    while :; do
+        wait "$fwd_child"; rc=$?
+        kill -0 "$fwd_child" 2>/dev/null || break # a trap ended the wait, not the command
+    done
+    trap - TERM INT HUP
+    fwd_child=
+    return "$rc"
+}
+
 label() { # PID: the label its lock.sh registered, else its command line
     local p=$1 c
     while [ -n "$p" ] && [ "$p" != 1 ]; do
@@ -1103,15 +1128,13 @@ case $mode in
     # The GPU half is a second lock.sh under the shared CPU lock, so that it gives way on the GPU lock as well
     gpu|gpu-shared)
         if [ "$mode" = gpu ]; then gpu_then_cpu exclusive; else gpu_then_cpu shared; fi
-        # This process holds both locks, and `pkill -f lock.sh` finds it: a signal waits for the command to end
-        # (bash runs a trap once its foreground command returns), so the GPU stays locked while the game runs
-        trap : TERM INT HUP
+        # This process holds both locks: a signal goes on to the command, and the GPU stays locked until it ends.
+        # The slot stays with this process, never with the command
         if [ "$mode" = gpu-shared ] && [ -n "$BC" ]; then
             cpu_holders
             pin=(nice -n 19); [ "$hx" = 1 ] && pin=(taskset -c "$BC" nice -n 19)
-            # the slot stays with this process, never with the command
-            if [ -n "$slotfd" ]; then "${pin[@]}" "$@" 8>&- 9>&- {slotfd}>&-; else "${pin[@]}" "$@" 8>&- 9>&-; fi
-        else "$@" 8>&- 9>&-; fi ;;
+            run_fwd "${pin[@]}" "$@"
+        else run_fwd "$@"; fi ;;
     # _gpu and _gpus: the GPU half of gpu and gpu-shared as a lock.sh from before 2026-11-18 asks for it, under the CPU
     # lock it took first; kept while requests of that version still run
     _gpu)
@@ -1123,18 +1146,15 @@ case $mode in
             outranked gpu exclusive || break # not started yet: one of a higher level that waits goes first
             flock -u 9
         done
-        # This process holds the GPU lock, and `pkill -f lock.sh` finds it: a signal waits for the command to end
-        # (bash runs a trap once its foreground command returns), so the GPU stays locked while the game runs
-        trap : TERM INT HUP
-        "$@" 9>&- ;;
+        # This process holds the GPU lock: a signal goes on to the command, and the GPU stays locked until it ends
+        run_fwd "$@" ;;
     # Correctness tests share the GPU with each other (agents queued behind one another for runs that time nothing),
     # never with a game or a timed run: as a shared build gives way to a waiting measurement
     _gpus)
         exec 9> "$GPU"
         give_way gpu shared
         flock -s 9
-        trap : TERM INT HUP
-        "$@" 9>&- ;;
+        run_fwd "$@" ;;
     measure|gpu-measure)
         # the builds' lane held exclusive: the builds and tests running now end first, and none starts until the
         # measurement does (a build waits while the CPU lock is held exclusive: wait_measure). That wait held every
@@ -1163,8 +1183,11 @@ case $mode in
             flock -u 8
             while lane_kept "$held"; do sleep 1 8>&-; done
         done
+        # The GPU lock of a gpu-measure run on descriptor 9 of this process, as the CPU lock: a signal goes on to the
+        # command, and both stay locked until it ends (a flock that ran it died of the TERM, and let the GPU go)
+        if [ "$mode" = gpu-measure ]; then exec 9> "$GPU"; flock -x 9 7>&- 8>&-; fi
         pin=(); [ -n "$MC" ] && pin=(taskset -c "$MC")
-        if [ "$mode" = gpu-measure ]; then flock -o -x "$GPU" "${pin[@]}" "$@" 7>&- 8>&-; else "${pin[@]}" "$@" 7>&- 8>&-; fi ;;
+        run_fwd "${pin[@]}" "$@" ;;
     status)  status ;;
     notice)  [ $# -eq 1 ] || usage; notice "$1" ;;
     busy)    [ $# -eq 0 ] || usage; busy ;;
