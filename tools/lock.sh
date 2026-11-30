@@ -51,9 +51,11 @@
 # shared and give way to measurements, as before. Split, taskset must be on PATH.
 # LOCK_WATCHED is the label prefix of a game a person plays, which no build starts beside (default "a person watches").
 # LOCK_LABEL names what a command is in status (default: its command line). CLAUDE_LOCK_DIR moves the locks
-# (default ~/.local/state/claude-locks). The exit status is the command's.
+# (default ~/.local/state/claude-locks). LOCK_PROC_LOCKS reads a file in place of /proc/locks (the gate test's). The
+# exit status is the command's.
 set -u
 D=${CLAUDE_LOCK_DIR:-$HOME/.local/state/claude-locks}
+PROC_LOCKS=${LOCK_PROC_LOCKS:-/proc/locks} # the gate test gives a file of its own
 CPU=$D/cpu.lock GPU=$D/gpu.lock BUILDL=$D/build.lock WHO=$D/who P=$D/prio PRIOS=$D/priorities NOTES=$D/notices
 SLOTS=$D/slots SLOTN=$D/build-slots
 LEVELS="urgent, high, medium, low"
@@ -64,8 +66,19 @@ mkdir -p "$WHO" "$P" "$NOTES" "$SLOTS"
 
 usage() { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"; exit 2; }
 
-key() { # FILE: the device and inode /proc/locks names it by ("00:24:660878")
-    printf '%02x:%02x:%s' $(stat -L -c '%Hd %Ld %i' "$1")
+lock_dev() { # in LDEV the device /proc/locks names the lock folder's file system by, "MAJ MIN" in decimal; a failure stops
+    # the call. It is the superblock's, which findmnt reads from mountinfo; stat's st_dev is not: btrfs gives each
+    # subvolume a device of its own (stat 0:58, /proc/locks 0:35 on one machine), so no lock in a folder there was found
+    local m
+    m=$(findmnt -no MAJ:MIN -T "$D" 2>/dev/null | tr -d ' ')
+    [[ $m =~ ^[0-9]+:[0-9]+$ ]] || { echo "lock.sh: findmnt -no MAJ:MIN -T '$D' gave '$m', not the device of its file system" \
+        "(findmnt is util-linux)" >&2; exit 2; }
+    LDEV="${m%:*} ${m#*:}"
+}
+
+key() { # FILE: the device and inode /proc/locks names a file of the lock folder by ("00:24:660878"), as the kernel
+    # prints them
+    printf '%02x:%02x:%s' $LDEV "$(stat -L -c %i "$1")"
 }
 
 locks() { # FILE: its lines of /proc/locks, the holders and the waiters ("->")
@@ -74,7 +87,7 @@ locks() { # FILE: its lines of /proc/locks, the holders and the waiters ("->")
 
 locks_k() { # KEY: the same by its key. awk reads /proc/locks in one pass: the kernel rebuilds it on every read, and
     # bash's read, which reads ahead and seeks back, gets lines cut short while locks come and go
-    awk -v k="$1" '($2 == "->" ? $7 : $6) == k' /proc/locks
+    awk -v k="$1" '($2 == "->" ? $7 : $6) == k' "$PROC_LOCKS"
 }
 
 cpus_of() { # LIST: the CPUs of a CPU list ("0-3,6-9"), one per line
@@ -365,7 +378,7 @@ cpu_holders() { # in hs the pids that hold the CPU lock, as /proc/locks lists th
     hs= hx=0
     while read -r k p; do
         hs="$hs${hs:+,}$p"; [ "$k" = WRITE ] && hx=1
-    done < <(awk -v k="$CPUK" '$2 != "->" && $6 == k { print $4, $5 }' /proc/locks)
+    done < <(awk -v k="$CPUK" '$2 != "->" && $6 == k { print $4, $5 }' "$PROC_LOCKS")
     return 0
 }
 
@@ -374,7 +387,7 @@ lane_kept() { # HELD: does a pid of HELD (a comma list, as /proc/locks named the
     # pids that hold it now
     local b p
     lh=
-    while read -r p; do lh="$lh${lh:+,}$p"; done < <(awk -v k="$BUILDK" '$2 != "->" && $6 == k { print $5 }' /proc/locks)
+    while read -r p; do lh="$lh${lh:+,}$p"; done < <(awk -v k="$BUILDK" '$2 != "->" && $6 == k { print $5 }' "$PROC_LOCKS")
     for b in ${1//,/ }; do
         case ",$lh," in *",$b,"*) return 0 ;; esac
     done
@@ -638,13 +651,13 @@ slots_held() { # each slot held now, from the kernel, by number: "SLOT PID", the
     # took it, gone by then)
     local files=("$SLOTS"/*.lock) keys
     [ -e "${files[0]}" ] || return 0
-    keys=$(stat -L -c '%Hd %Ld %i %n' "${files[@]}" 2>/dev/null)
-    awk -v keys="$keys" 'BEGIN { n = split(keys, a, "\n")
+    keys=$(stat -L -c '%i %n' "${files[@]}" 2>/dev/null)
+    awk -v keys="$keys" -v dev="$LDEV" 'BEGIN { n = split(keys, a, "\n"); split(dev, d, " ")
             for (i = 1; i <= n; i++) {
-                split(a[i], f, " "); s = a[i]; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", s); sub(/.*\//, "", s); sub(/[.]lock$/, "", s)
-                if (s ~ /^[0-9]+$/) key[sprintf("%02x:%02x:%s", f[1], f[2], f[3])] = s
+                split(a[i], f, " "); s = a[i]; sub(/^[^ ]+ /, "", s); sub(/.*\//, "", s); sub(/[.]lock$/, "", s)
+                if (s ~ /^[0-9]+$/) key[sprintf("%02x:%02x:%s", d[1], d[2], f[1])] = s
             } }
-        $2 != "->" && ($6 in key) { print key[$6], $5 }' /proc/locks | sort -n -k1,1 -u
+        $2 != "->" && ($6 in key) { print key[$6], $5 }' "$PROC_LOCKS" | sort -n -k1,1 -u
 }
 slot_free() { # is a build slot free: fewer than nslots held in all, the count read again (lock.sh slots N)
     local sl hp held=0
@@ -999,6 +1012,7 @@ status() {
 
 [ $# -ge 1 ] || usage
 mode=$1; shift
+lock_dev
 CPUK=$(key "$CPU") GPUK=$(key "$GPU") BUILDK=$(key "$BUILDL")
 MC= BC=
 slotfd= slot= slot_at= smarked= wm_said= nslots=3 nsrc=default watch_on=

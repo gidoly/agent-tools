@@ -103,7 +103,8 @@ seen_all() { # CMD REGEX...: an output of lock.sh's CMD, read again for up to 20
 }
 inkernel() { # LOCK HOW KIND: how many hold (HOLDS) or wait for (waits) T's LOCK (cpu or gpu) as KIND (READ, WRITE)
     [ -e "$T/$1.lock" ] || { echo 0; return; }
-    awk -v k="$(printf '%02x:%02x:%s' $(stat -L -c '%Hd %Ld %i' "$T/$1.lock"))" -v how="$2" -v t="$3" '
+    local m; m=$(findmnt -no MAJ:MIN -T "$T/$1.lock" | tr -d ' ') # the superblock's device, as lock.sh's key
+    awk -v k="$(printf '%02x:%02x:%s' "${m%:*}" "${m#*:}" "$(stat -L -c %i "$T/$1.lock")")" -v how="$2" -v t="$3" '
         ($2 == "->") == (how == "waits") && ($2 == "->" ? $5 : $4) == t && ($2 == "->" ? $7 : $6) == k { n++ }
         END { print n + 0 }' /proc/locks
 }
@@ -199,6 +200,25 @@ case_fd() {
     check "status names a lock held on a descriptor by its holder's pid and level, not the kernel's command line" \
         "seen status 'HOLDS  exclusive medium pid [0-9]+ +heldbyfd' CPU"
     kill "$p2" "$p1"; wait
+}
+
+case_superblock() { # a lock file's key is the device of its file system's superblock, as findmnt gives it, not stat's
+    # st_dev: btrfs gives each subvolume a device of its own, and no lock in a lock folder there was found. A findmnt
+    # that names another device than stat's, and a /proc/locks that names a holder on it, stand for one
+    local p
+    mkdir -p "$T/bin"; : > "$T/cpu.lock"
+    printf '#!/bin/sh\necho " 0:99 "\n' > "$T/bin/findmnt"; chmod +x "$T/bin/findmnt"
+    ( exec -a sbholder sleep 60 ) & p=$!
+    wait_for "[ \"\$(tr '\\0' ' ' < /proc/$p/cmdline 2>/dev/null)\" = 'sbholder 60 ' ]"
+    printf '1: FLOCK  ADVISORY  WRITE %s 00:63:%s 0 EOF\n' "$p" "$(stat -c %i "$T/cpu.lock")" > "$T/locks"
+    out=$(PATH="$T/bin:$PATH" LOCK_PROC_LOCKS="$T/locks" lk line 2>&1)
+    check "a holder that /proc/locks names on the superblock's device (00:63, findmnt 0:99) is found: $out" \
+        "[ \"\$out\" = 'cpu sbholder x | gpu free' ]"
+    printf '#!/bin/sh\nexit 1\n' > "$T/bin/findmnt"
+    out=$(PATH="$T/bin:$PATH" lk line 2>&1); rc=$?
+    check "a findmnt that gives no device stops the call (exit $rc), named: $out" \
+        "[ $rc = 2 ] && grep -q \"findmnt -no MAJ:MIN -T '$T' gave '', not the device\" <<<\"\$out\""
+    kill "$p"; wait
 }
 
 case_refuse() {
@@ -1016,7 +1036,7 @@ case_slots_live() { # lock.sh slots N sets the count for every request from then
     check "slots 3 mends it (exit $rc): $(cat "$T/out")" "[ $rc = 0 ] && grep -qF \"(was 'bad', which no call took)\" '$T/out' && lk build true"
 }
 
-cases="wait_free share gpu_basic yield misc leftover fd
+cases="wait_free share gpu_basic yield misc leftover fd superblock
     refuse low_measure low_load running high_measure equal fifo file gpu race shared stale gpu_kill gpu_shared
     busy notice hold patience retry behind minutes gpu_wait gpu_backoff split split_gpu_shared gap gap_line gap_full
     drain badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
