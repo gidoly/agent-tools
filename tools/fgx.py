@@ -289,8 +289,17 @@ def tidy(sym, dso):
     return sym.replace(";", ":").replace('"', "").replace("'", "")
 
 
+HEX_NAME = re.compile(r"[0-9A-Fa-f]{15,}")
+
+
+def thread_name(comm):
+    """a thread's name as the outputs show it: a name of 15 or more hex digits is the process's own (a title ID, cut
+    to 15 characters by the kernel), which never goes into a report, a table or a chart: "process" in its place"""
+    return "process" if HEX_NAME.fullmatch(comm) else comm
+
+
 def roles(samples, prog, code=None):
-    """tid -> role, as fg.py's roles."""
+    """tid -> role, as fg.py's roles; the process's first thread is "process", apart from a thread named "main"."""
     code = code or prog + "_code.so"
     comm, game, entry, leader = {}, collections.Counter(), {}, set()
     for s in samples:
@@ -305,10 +314,10 @@ def roles(samples, prog, code=None):
     out = {}
     for tid in comm:
         known = [e for e, _ in entry[tid].most_common() if e != "-"]
-        if comm[tid] != proc:
-            out[tid] = comm[tid].replace(";", ":")
-        elif tid in leader:
-            out[tid] = "main"
+        if tid in leader:
+            out[tid] = "process"
+        elif comm[tid] != proc:
+            out[tid] = thread_name(comm[tid]).replace(";", ":")
         elif game[tid]:
             out[tid] = "game"
         elif known:
@@ -429,11 +438,11 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
     cpu = collections.defaultdict(lambda: [0.0, 0.0, 0])
     for tid, (comm, ut, stt) in b.items():
         u0, s0 = a.get(tid, (comm, 0.0, 0.0))[1:]
-        rr = role.get(tid, "(no samples) " + comm)
+        rr = role.get(tid, "(no samples) " + thread_name(comm))
         cpu[rr][0] += ut - u0
         cpu[rr][1] += stt - s0
         cpu[rr][2] += 1
-    comm = {s.tid: s.comm for s in samples}
+    comm = {s.tid: thread_name(s.comm) for s in samples}
     with open(os.path.join(outdir, "roles.tsv"), "w") as o:
         o.write("# tid\tcomm\trole\tentries seen (samples)\n")
         for tid in sorted(role):

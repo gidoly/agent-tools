@@ -35,6 +35,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fgx  # noqa: E402
+
 DEFAULT_THREADS = ["main", "GPU renderer", "GPU draw prep", "Vulkan recorder", "GPU"]
 # the runtime's functions that wait by spinning, and what each waits for
 SPINS = {
@@ -100,7 +103,7 @@ def switches(run, lo, hi):
         if kind == "COMM":
             c = re.search(r"(?:exec: )?(.+?):\d+/(\d+)", rest.strip(": "))
             if c:
-                name[int(c.group(2))] = c.group(1)
+                name[int(c.group(2))] = fgx.thread_name(c.group(1))
             continue
         if kind != "SWITCH":
             continue
@@ -132,7 +135,7 @@ def samples(run, lo, hi, name, occ):
                 t = float(m.group(3))
                 if lo <= t <= hi:
                     cur = (int(m.group(2)), t)
-                    name.setdefault(cur[0], m.group(1).strip())
+                    name.setdefault(cur[0], fgx.thread_name(m.group(1).strip()))
                 elif t > hi + 0.05:
                     break
             continue

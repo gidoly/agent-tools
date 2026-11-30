@@ -142,6 +142,42 @@ python3 -I "$A/fgx.py" report $P "$D/map" "$D/nochain.txt" "$D/t0.txt" "$D/t1.tx
 rc=$?
 check "a perf script with no call chains is refused, naming --call-graph" bash -c \
     "[ $rc -ne 0 ] && grep -q 'no call chains: record with --call-graph' '$D/nochain.err'"
+# the threads as ScarletNX names them: the process's first thread keeps the process's name, 15 hex digits (the made-up
+# title ID cut as the kernel cuts it), two guest threads, a guest thread the game named "main", and "GPU renderer"
+H=0100aaaabbbb000
+mkdir -p "$D/names"
+cat > "$D/names/script.txt" <<S
+$H 200/200 2.0: 1000 cycles:u:
+	    555500001010 main ($D/$P)
+
+guest 200/201 2.1: 4000 cycles:u:
+	    7f0000001000 fn_71001000 ($D/${P}_code.so)
+	    555500002010 thread_main ($D/$P)
+
+guest 200/202 2.2: 4000 cycles:u:
+	    7f0000001000 fn_71001000 ($D/${P}_code.so)
+	    555500002010 thread_main ($D/$P)
+
+main 200/203 2.3: 4000 cycles:u:
+	    7f0000001000 fn_71001000 ($D/${P}_code.so)
+	    555500002010 thread_main ($D/$P)
+
+GPU renderer 200/204 2.4: 3000 cycles:u:
+	    555500004010 tex_check ($D/$P)
+	    555500003010 gpu_thread ($D/$P)
+
+S
+printf '# 100.0\n200\t%s\t1.00\t0.10\n201\tguest\t1\t0\n202\tguest\t1\t0\n203\tmain\t1\t0\n204\tGPU renderer\t1\t0\n205\t%s\t1\t0\n' $H $H > "$D/names/t0.txt"
+printf '# 110.0\n200\t%s\t1.10\t0.10\n201\tguest\t2\t0\n202\tguest\t2\t0\n203\tmain\t2\t0\n204\tGPU renderer\t2\t0\n205\t%s\t1.5\t0\n' $H $H > "$D/names/t1.txt"
+mkdir -p "$D/names/out"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/names/script.txt" "$D/names/t0.txt" "$D/names/t1.txt" 600 "$D/names/out" \
+    > "$D/names/out/stdout" 2>&1
+check "names: the process's first thread is \"process\"" grep -q $'^200\tprocess\tprocess\t' "$D/names/out/roles.tsv"
+check "names: a guest thread named main keeps \"main\", apart from the first thread" grep -q $'^203\tmain\tmain\t' "$D/names/out/roles.tsv"
+check "names: guest threads with game code are \"game\", GPU renderer keeps its name" bash -c \
+    "grep -q \$'^201\tguest\tgame\t' '$D/names/out/roles.tsv' && grep -q \$'^204\tGPU renderer\tGPU renderer\t' '$D/names/out/roles.tsv'"
+check "names: no output of the report holds the 15 hex digits (a thread with no samples included)" \
+    bash -c "! grep -rqi '$H' '$D/names/out'"
 python3 -I - "$A" "$D/script.txt" > "$D/times" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
