@@ -6,7 +6,8 @@
 #   presence.sh set away [HOURS]     the person's word: away, for HOURS, or until they say otherwise
 #   presence.sh clear                drop the person's word
 # The person's word lives in PRESENCE_STATE_DIR/state (default ~/.local/state/presence). Thresholds and their reasons: tools/README.md.
-# PRESENCE_PROC, PRESENCE_NOW and PRESENCE_TIMEOUT_S are the gate test's: /proc, the clock and the probe timeout.
+# PRESENCE_PROC, PRESENCE_SYS, PRESENCE_NOW and PRESENCE_TIMEOUT_S are the gate test's: /proc, /sys, the clock and the
+# probe timeout.
 set -u
 export LC_ALL=C
 
@@ -31,6 +32,7 @@ AGENT_COMM_RE='^(claude|grok)$'                       # an agent above the proce
 STATE_DIR=${PRESENCE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/presence}
 STATE_FILE=$STATE_DIR/state
 PROC=${PRESENCE_PROC:-/proc}
+SYS=${PRESENCE_SYS:-/sys}
 LOCK_WHO=${CLAUDE_LOCK_DIR:-$HOME/.local/state/claude-locks}/who # machine-lock's holders, one file per pid
 if [ -n "${PRESENCE_NOW:-}" ]; then NOW=$PRESENCE_NOW; else printf -v NOW '%(%s)T' -1; fi
 
@@ -199,10 +201,38 @@ probe_lock() { # LOCKED (yes, no or empty when unread), LOCK_LINE; after probe_s
     LOCK_LINE="${LOCKED:-unread} ($l1; $l2)"
 }
 
+probe_drm() { # in a Wayland session: MONITOR and OUTPUTS from the kernel's DRM connectors. XWayland has no DPMS, and
+    # xrandr through it lists the outputs as active while the compositor has them off
+    MONITOR="" OUTPUTS=""
+    local d name st en dp seen=0 conn=0 n=0 on=0 act=""
+    for d in "$SYS"/class/drm/card*-*; do
+        read -r st 2>/dev/null <"$d/status" || continue
+        seen=1
+        [ "$st" = connected ] || continue
+        conn=$((conn + 1))
+        en="" dp=""
+        read -r en 2>/dev/null <"$d/enabled"
+        [ "$en" = enabled ] || continue
+        read -r dp 2>/dev/null <"$d/dpms"
+        name=${d##*/} n=$((n + 1))
+        act+="${act:+, }${name#card*-} dpms ${dp:-unread}"
+        [ "$dp" = On ] && on=$((on + 1))
+    done
+    if [ $seen = 0 ]; then
+        MONITOR_LINE="unread (no DRM connector in $SYS/class/drm)" OUTPUTS_LINE=$MONITOR_LINE
+        return
+    fi
+    OUTPUTS=$n OUTPUTS_LINE="$n enabled of $conn connected (DRM)${act:+: $act}"
+    if [ $on -gt 0 ]; then MONITOR=on MONITOR_LINE="on (DRM dpms of an enabled output)"
+    elif [ $n -gt 0 ]; then MONITOR=off MONITOR_LINE="off (DRM dpms of each enabled output)"
+    else MONITOR_LINE="unread (no enabled output in DRM)"; fi
+}
+
 xrun() { env ${S_XAUTH:+XAUTHORITY="$S_XAUTH"} DISPLAY="$S_DISPLAY" timeout -k 1 "$PROBE_TIMEOUT_S" "$@" 2>&1; }
 probe_screen() { # MONITOR (on, off, standby, suspend or empty), OUTPUTS (a count or empty), their lines
     MONITOR="" OUTPUTS=""
     local out rc l w x act="" conn=0 n=0
+    if [ "$SESS_TYPE" = wayland ]; then probe_drm; return; fi
     if [ -z "$S_DISPLAY" ]; then
         MONITOR_LINE="unread (no X display: ${S_MISSING:-$S_NAME has no DISPLAY})"
         OUTPUTS_LINE=$MONITOR_LINE

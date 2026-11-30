@@ -1,6 +1,6 @@
 #!/bin/bash
 # Gate test of presence: every probe is a fake (dbus-send, loginctl, xset and xrandr on PATH; /proc, the clock and the
-# lock folder by variable), so it runs offline in a few seconds and never reads or touches the real desktop.
+# lock folder and /sys by variable), so it runs offline in a few seconds and never reads or touches the real desktop.
 set -u
 export LC_ALL=C TZ=UTC
 S=$(dirname "$(readlink -f "$0")")/presence.sh
@@ -67,7 +67,7 @@ base() { # someone is at the keyboard: input 12 s ago, unlocked, monitor on, one
 }
 idle() { echo "   uint32 $(($1 * 1000 + 300))" >"$FK/GetSessionIdleTime"; }
 run() { # presence.sh ARGS, faked: what it prints in $out, its errors in $err, its exit status in $rc
-    out=$(env PATH="$T/bin:$PATH" PRESENCE_PROC="$FK/proc" PRESENCE_NOW="${AT:-$NOW}" PRESENCE_STATE_DIR="$T/state" \
+    out=$(env PATH="$T/bin:$PATH" PRESENCE_PROC="$FK/proc" PRESENCE_SYS="$FK/sys" PRESENCE_NOW="${AT:-$NOW}" PRESENCE_STATE_DIR="$T/state" \
         CLAUDE_LOCK_DIR="$T/locks" PRESENCE_TIMEOUT_S="${TO:-2}" bash "$S" "$@" 2>"$T/err")
     rc=$?
     err=$(cat "$T/err")
@@ -150,6 +150,17 @@ mv "$T/xset.real" "$T/bin/xset"
 check "a hung X server costs one timeout ($t ms, under 2000), xrandr is not asked" "[ $t -lt 2000 ] && [ \"\$(line monitor)\" = 'unread (xset timed out after 0.3 s)' ] && [ \"\$(line outputs)\" = 'unread (not asked: :0 did not answer xset in 0.3 s)' ]"
 base; rm "$FK/GetSessionIdleTime"; run status
 check "no idle service: both names' errors shown" "grep -q '^idle: unread (dbus-send exit 1: Error org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.ScreenSaver was not provided by any .service files; dbus-send exit 1: Error .*org.kde.screensaver' <<<\"\$out\""
+drm() { # NAME STATUS ENABLED DPMS: a connector in the fake /sys/class/drm
+    mkdir -p "$FK/sys/class/drm/$1"; echo "$2" >"$FK/sys/class/drm/$1/status"
+    echo "$3" >"$FK/sys/class/drm/$1/enabled"; echo "$4" >"$FK/sys/class/drm/$1/dpms"
+}
+wayland() { printf 'LockedHint=no\nActive=yes\nType=wayland\n' >"$FK/loginctl"; } # the session is a Wayland one
+base; wayland; drm card1-DP-2 connected enabled Off; drm card1-DP-3 connected disabled Off; drm card1-HDMI-A-1 disconnected disabled Off; run status
+check "Wayland, the one enabled output's DRM dpms Off: away, read from DRM, not from X" "[ \"\$(first)\" = away ] && [ \"\$(line why)\" = 'the monitor is off (DPMS)' ] && [ \"\$(line outputs)\" = '1 enabled of 2 connected (DRM): DP-2 dpms Off' ]"
+base; wayland; drm card1-DP-2 connected enabled On; run status
+check "Wayland, DRM dpms On with input 12 s ago: present, monitor on from DRM" "[ \"\$(first)\" = present ] && [ \"\$(line monitor)\" = 'on (DRM dpms of an enabled output)' ]"
+base; wayland; run status
+check "Wayland with no DRM connector readable: the screen is unread, not away" "[ \"\$(first)\" = present ] && [ \"\$(line outputs)\" = \"unread (no DRM connector in $FK/sys/class/drm)\" ]"
 base; printf 'LockedHint=no\nActive=yes\nType=wayland\n' >"$FK/loginctl"; rm "$FK/GetSessionIdleTime"
 echo 'Error org.freedesktop.DBus.Error.NotSupported: GetSessionIdleTime is not supported on this platform' >"$FK/GetSessionIdleTime.err"; run status
 check "a Wayland session whose compositor has no idle time: not available, and the why says so" "grep -q '^idle: not available (Wayland session 15: dbus-send exit 1: Error org.freedesktop.DBus.Error.NotSupported' <<<\"\$out\" && [ \"\$(first)\" = unknown ] && [ \"\$(line why)\" = 'the idle time is not available in a Wayland session and nothing else decides' ]"
