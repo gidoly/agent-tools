@@ -61,3 +61,13 @@ These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
   (`set present|away`, for HOURS, 2 by default) wins over the signals until it ends; it lives in
   `PRESENCE_STATE_DIR/state` (`~/.local/state/presence` by default). Gate test `tools/test-presence.sh` (a fake /proc
   and clock: `PRESENCE_PROC`, `PRESENCE_NOW`).
+
+## Claude Code
+
+- `tools/statusline.sh` is Claude Code's status line (`"statusLine": {"type": "command", "command": ".../statusline.sh"}`
+  in settings.json): one line with the model, the context used and the 5-hour and 7-day quota, then, when they are
+  there, the task line an agent keeps (`STATUSLINE_PROGRESS`), the builds running (`STATUSLINE_BUILD_OUT`), the
+  machine lock's line (`STATUSLINE_LOCK`, lock.sh beside it by default) and a bot's mode line (`STATUSLINE_BOT_LINE`).
+  It saves the JSON Claude Code sends (`STATUSLINE_DIR`, `$CLAUDE_CONFIG_DIR/usage` by default), the last one and one
+  per session, so an agent or a bot can read its own quota; a broken input replaces nothing. Gate test
+  `tools/test-statusline.sh`.
