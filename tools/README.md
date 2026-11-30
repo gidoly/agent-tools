@@ -63,6 +63,30 @@ These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
   over the signals until it ends; it lives in `PRESENCE_STATE_DIR/state` (`~/.local/state/presence` by default). Gate
   test `tools/test-presence.sh` (a fake /proc, /sys and clock: `PRESENCE_PROC`, `PRESENCE_SYS`, `PRESENCE_NOW`).
 
+## Profiling charts
+
+Where a game's CPU time goes, frame by frame, from a profiled run. Take these as a baseline to start from, not as a
+rule: pick the threads, the slice of time and the sampling rate that fit the question you have, read each chart with
+the table it writes beside it, and when a tool gets in the way, change it (a pull request with its test).
+
+A profiled run is the folder ScarletNX's `game-profile.sh` makes (`route ... perf`, then `analyze`): perf's samples
+with DWARF stacks and its switch events on CLOCK_MONOTONIC, the overlay layer's frame times, and what the tools below
+derive from them. `game-profile.sh` comes here with the measurement tools; until then each tool's `--help` lists the
+files it reads.
+
+- `tools/frame-blame.py RUN` what each thread did in each frame of the run's window and what the slow frames (1.5 times
+  the median or more) hold that the others do not: running, waiting-for-a-CPU and blocked ms a frame per thread group,
+  where each blocked, what ran. Writes RUN/blame/ (report.md, frames.csv, blocked.csv, blame.png). With
+  `tools/frame-stamps.py` (when each block of the overlay's frames.txt landed, on CLOCK_MONOTONIC, which places the
+  frames on perf's clock) and `tools/stall-sampler.py` (each thread's state and wait channel from /proc while no frame
+  comes). Gate test `tools/test-frame-blame.sh`.
+- `tools/fgx.py report|srcmap|compile ...` where the samples go: each one's category (game code, the runtime's parts,
+  system libraries by their caller), the folded stacks (fgx/all.folded) and a report. Gate test `tools/test-fgx.sh`.
+- `tools/frame-chart.py [--window S E | --frames F L] [--limit FPS] [--memory CSV] [--hist] --out FILE.png LABEL=RUN...`
+  a game's frame times, a series a run: each frame on one scale, the percentile curve and the table (p50 to p99.9,
+  frames over 50 and 100 ms; `--limit` adds the slowest second's fps). Colours from `tools/chart_style.py` (validated,
+  colour-blind safe), which the charts here share. Gate test `tools/test-frame-chart.sh`.
+
 ## Claude Code
 
 - `tools/statusline.sh` is Claude Code's status line (`"statusLine": {"type": "command", "command": ".../statusline.sh"}`

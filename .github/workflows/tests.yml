@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: The charts' libraries
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends python3-matplotlib python3-numpy zstd
       - name: Gate tests
         run: |
           set -u
