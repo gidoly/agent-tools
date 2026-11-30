@@ -1,7 +1,8 @@
 #!/bin/bash
 # presence.sh: is someone at this machine? Every signal is read without root and under a timeout; the person's word wins.
 #   presence.sh status               present, away or unknown; then one line of evidence each, with its value;
-#                                   then what follows: display: (their display, or xvfb) and long suites: (yes or no)
+#                                   then what follows: display: (their display while present, else xvfb) and
+#                                   long suites: (yes or no)
 #   presence.sh set present [HOURS]  the person's word: here, for HOURS (default 2)
 #   presence.sh set away [HOURS]     the person's word: away, for HOURS (default 12: a word they forget ends)
 #   presence.sh clear                drop the person's word
@@ -39,7 +40,7 @@ WATCHED=${LOCK_WATCHED:-a person watches} # lock.sh's label prefix of a game a p
 if [ -n "${PRESENCE_NOW:-}" ]; then NOW=$PRESENCE_NOW; else printf -v NOW '%(%s)T' -1; fi
 
 die() { echo "presence: $*" >&2; exit 2; }
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"; } # the comment at the top
 [[ $PROBE_TIMEOUT_S =~ ^[0-9]+([.][0-9]+)?$ ]] || die "PRESENCE_TIMEOUT_S=$PROBE_TIMEOUT_S is not a number of seconds"
 [[ $NOW =~ ^[0-9]+$ ]] || die "PRESENCE_NOW=$NOW is not epoch seconds"
 
@@ -402,7 +403,8 @@ status() {
     if [ ${#his[@]} -gt 0 ]; then echo "their apps: $(join "${his[@]}")"; else echo "their apps: none"; fi
     if [ ${#AGENT_ON[@]} -gt 0 ]; then echo "agent apps on $DISP: $(join "${AGENT_ON[@]}")"
     else echo "agent apps on $DISP: none"; fi
-    if [ "$STATE" = away ]; then echo "display: xvfb"; else echo "display: $DISP"; fi
+    # their display only while they are here: unknown (a Wayland session with no idle time, most of the time) is xvfb
+    if [ "$STATE" = present ]; then echo "display: $DISP"; else echo "display: xvfb"; fi
     echo "long suites: $suites"
 }
 

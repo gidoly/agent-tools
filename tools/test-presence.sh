@@ -93,7 +93,7 @@ base; idle 299; run status
 check "idle 299 s: still present (under 300)" "[ \"\$(first)\" = present ]"
 base; idle 300; run status
 check "idle 300 s: unknown, the line names 300 and 1200" "[ \"\$(first)\" = unknown ] && [ \"\$(line why)\" = 'idle 300 s is between 300 s (present) and 1200 s (away)' ]"
-check "unknown: display :0, no long suites" "[ \"\$(line display)\" = :0 ] && [ \"\$(line 'long suites')\" = 'no (unknown)' ]"
+check "unknown: display xvfb (their display only while they are here), no long suites" "[ \"\$(line display)\" = xvfb ] && [ \"\$(line 'long suites')\" = 'no (unknown)' ]"
 base; idle 1199; run status
 check "idle 1199 s: unknown" "[ \"\$(first)\" = unknown ]"
 base; idle 1200; run status
@@ -176,6 +176,7 @@ base; wayland; run status
 check "Wayland with no DRM connector readable: the screen is unread, not away" "[ \"\$(first)\" = present ] && [ \"\$(line outputs)\" = \"unread (no DRM connector in $FK/sys/class/drm)\" ]"
 base; printf 'LockedHint=no\nActive=yes\nType=wayland\n' >"$FK/loginctl"; rm "$FK/GetSessionIdleTime"
 echo 'Error org.freedesktop.DBus.Error.NotSupported: GetSessionIdleTime is not supported on this platform' >"$FK/GetSessionIdleTime.err"; run status
+check "unknown in a Wayland session with no idle time: display xvfb, not their screen" "[ \"\$(line display)\" = xvfb ] && [ \"\$(line 'long suites')\" = 'no (unknown)' ]"
 check "a Wayland session whose compositor has no idle time: not available, and the why says so" "grep -q '^idle: not available (Wayland session 15: dbus-send exit 1: Error org.freedesktop.DBus.Error.NotSupported' <<<\"\$out\" && [ \"\$(first)\" = unknown ] && [ \"\$(line why)\" = 'the idle time is not available in a Wayland session and nothing else decides' ]"
 base; rm -r "$FK/proc/100"; run status
 check "no desktop session: away (no runs on a login screen), the lines say what is missing" "[ \"\$(first)\" = away ] && grep -q '^idle: unread (no session bus: none of plasmashell kwin_x11 kwin_wayland ksmserver runs as uid' <<<\"\$out\""
