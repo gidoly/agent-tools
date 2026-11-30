@@ -370,12 +370,16 @@ def main():
         fgx.table(rep, ("from s", "to s", "ms", "frames presented"),
                   [(f"{ends[a - 1] / 1e6:.2f}", f"{ends[b] / 1e6:.2f}", f"{(ends[b] - ends[a - 1]) / 1e3:.0f}", b - a + 1)
                    for a, b in frozen])
+    busy_tid, busy_n = collections.Counter(s.tid for s in samples
+                                           if first <= bisect.bisect_right(pres, round(s.time * 1e9), first - 1, last + 1) <= last
+                                           ).most_common(1)[0]
     rep.append(f"Frames placed on perf's clock by {len(anc)} writes of frames.txt, the layer writing {how}"
                + (f" ({len(left)} writes of another size left out)" if left else "")
                + f": the writes put the run's zero within {late[len(late) // 2] / 1e6:.2f} ms of each other at the median, "
                f"{late[-1] / 1e6:.2f} ms at most (each seen a little after it landed; the earliest is taken). "
                f"Running, waiting for a CPU and blocked come from perf's switch events; what ran from its samples "
-               f"(user mode, 199 Hz: a few a frame for a busy thread, so a group's mix is read over many frames).")
+               f"(user mode, {busy_n / (last - first + 1):.1f} samples a frame in the busiest thread, {names.get(busy_tid, '?')}: "
+               f"a group's mix is read over many frames).")
     rep.append("")
     rep.append("## Each thread group, slow frames against the others (ms a frame)")
     rep.append("")
