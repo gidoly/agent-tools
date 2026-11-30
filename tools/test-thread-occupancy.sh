@@ -35,6 +35,7 @@ report "$A" "GPU renderer" 9.05 main 2.0 GPU 1.0
     echo "main;[libfoo.so] 100"
     echo "GPU;gpu_work 1"
 } >"$A/fgx/all.folded"
+sed -i "1a Frame source: the game log's perf: lines (6 placed on CLOCK_MONOTONIC by log-stamps.txt). Running..." "$A/blame/report.md"
 B=$T/b
 report "$B" "GPU renderer" 4.0 main 1.0
 printf 'GPU renderer;loop;fa 3\nGPU renderer;loop;fb 1\nmain;[somegame_code.so] 1\n' >"$B/fgx/all.folded"
@@ -46,6 +47,7 @@ check "a bar is its running ms split by samples: fa 500 of 905 samples of 9.05 m
 check "a callee outside the thread's 12 heaviest folds into its caller (leaf10..14: 15 samples in mid)" 'row A "GPU renderer" mid 0.150 && ! grep -q leaf10 "$T/c.tsv"'
 check "the thread's loop, inside every sample, is never the one named" '! grep -qP "\tloop\t" "$T/c.tsv"'
 check "the game's code goes by what it is, never by its file (a title ID)" 'row A main "[game code]" 1.000 && row A main "[libfoo.so]" 1.000 && ! grep -q _code.so "$T/c.tsv" "$T/c.palette.json"'
+check "each run's frame source said, from its report" 'has "A: frame source: the game log'"'"'s perf: lines" "$out" && has "B with = in it: frame source: not said" "$out"'
 check "a label may hold =: the run is what follows the last one" 'row "B with = in it" "GPU renderer" fa 3.000 && row "B with = in it" "GPU renderer" fb 1.000'
 check "a default thread no run has is said, not refused" 'has "'"'"'GPU draw prep'"'"' (a default thread) is in no run: no bar" "$out"'
 check "a thread only one run has is drawn there and said" 'has "'"'"'GPU'"'"' only in A: no bar in the others" "$out" && row A GPU gpu_work 1.000'

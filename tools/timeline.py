@@ -10,7 +10,9 @@ each piece coloured by the function its sample goes to, by thread-occupancy.py's
 among the thread's heaviest in RUN/fgx/all.folded), so with --palette the colours are that chart's. A running stretch
 with no sample inside is hatched: at perf's rate (game-profile.sh's PROFILE_PERF_FREQ) a short stretch can hold none.
 The functions that wait by spinning (SPINS below) are marked as such in the legend. Dashed lines are the frames the
-game presented (RUN/frames.txt from RUN/window.txt's first frame on).
+game presented (RUN/frames.txt from RUN/window.txt's first frame on). A ScarletNX run folder (tools/README.md) with
+no frames.txt gives them from game.log and log-stamps.txt (runlog.py: each 5 s window of the runtime's perf lines cut
+in equal frames), and --at counts from its first perf line. The output names the frame source.
 
 Writes OUT.png and OUT.tsv (every piece drawn: thread, tid, start and end ms, state, function, colour).
 
@@ -37,6 +39,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fgx  # noqa: E402
+import runlog  # noqa: E402
 
 DEFAULT_THREADS = ["main", "GPU renderer", "GPU draw prep", "Vulkan recorder", "GPU"]
 # the runtime's functions that wait by spinning, and what each waits for
@@ -173,10 +176,17 @@ def main():
         fail(2, f"--guests {a.guests} is not a whole number from 0 to 16")
     if not a.out.endswith(".png"):
         fail(2, f"OUT {a.out} is not a .png")
-    need = ["switches.txt.zst", "perf-script.txt.zst", "window.txt", "frames.txt", "fgx/all.folded"]
-    missing = [n for n in need if not os.path.isfile(os.path.join(a.run, n))]
+    have = lambda n: os.path.isfile(os.path.join(a.run, n))  # noqa: E731
+    overlay = have("frames.txt")
+    need = ["switches.txt.zst", "perf-script.txt.zst", "fgx/all.folded"]
+    missing = [n for n in need if not have(n)]
+    if overlay and not have("window.txt"):
+        missing.append("window.txt (frames.txt is there)")
+    if not overlay and not (have("game.log") and have("log-stamps.txt")):
+        missing.append("frames.txt and window.txt, or game.log and log-stamps.txt")
     if missing:
-        fail(1, f"{a.run} lacks {', '.join(missing)} (a perf run of game-profile.sh, analyzed, has them)")
+        fail(1, f"{a.run} lacks {', '.join(missing)} (a perf run of game-profile.sh or of snx-profile-run.sh, "
+                f"analyzed, has them)")
     palette = {}
     if a.palette:
         try:
@@ -185,9 +195,18 @@ def main():
             fail(1, f"--palette {a.palette}: {e}")
     occ = occupancy()
 
-    first, w0 = window_start(a.run)
+    if overlay:
+        first, w0 = window_start(a.run)
+        all_edges, source = frame_edges(a.run, first, w0), "the overlay layer's frames.txt"
+    else:
+        try:
+            zero, fends, _ = runlog.log_frames(a.run)
+        except (OSError, ValueError) as e:
+            fail(1, str(e))
+        w0, all_edges = zero / 1e9, [e / 1e9 for e in fends]
+        source = "the game log's perf: lines (each 5 s window cut in equal frames)"
     lo, hi = w0 + at, w0 + at + span / 1000
-    edges = [e for e in frame_edges(a.run, first, w0) if lo <= e <= hi]
+    edges = [e for e in all_edges if lo <= e <= hi]
     name, ivs, seen = switches(a.run, lo, hi)
     if not seen:
         fail(1, f"no switch event from {at:g} s to {at + span / 1000:g} s into {a.run}'s window")
@@ -285,7 +304,7 @@ def main():
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     fig.savefig(a.out, dpi=110)
-    print(f"chart: {a.out} (table {base}.tsv); rows: {', '.join(n for n, _ in rows)}; frames: {len(edges)}")
+    print(f"chart: {a.out} (table {base}.tsv); rows: {', '.join(n for n, _ in rows)}; frames: {len(edges)}; frame source: {source}")
 
 
 if __name__ == "__main__":

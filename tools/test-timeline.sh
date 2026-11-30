@@ -79,6 +79,16 @@ check "without --palette the slice's functions get colours of their own" '[ $rc 
 L "$R" "$T/g0.png" --at 0.01 --ms 30 --guests 0
 check "--guests 0: only the runtime's threads" '[ $rc = 0 ] && ! grep -q "^guest" "$T/g0.tsv" && grep -q "^GPU renderer" "$T/g0.tsv"'
 
+L "$R" "$T/ov.png" --at 0.01 --ms 30
+check "the overlay's frames: the source said" '[ $rc = 0 ] && has "frame source: the overlay layer'"'"'s frames.txt" "$out"'
+# a ScarletNX run folder: no frames.txt, the frames from the game log; perf lines at 0, 2 and 3 presents, placed at
+# 1000.000, 1000.040 and 1000.060 s on perf's clock: frames that end at 20, 40 and 60 ms, two of them in the slice
+S=$T/snx
+cp -a "$R" "$S" && rm -f "$S/frames.txt" "$S/window.txt"
+for n in 0 2 3; do echo "perf: 50.0 frames a second over 5.0 s ($n shown in all)"; done >"$S/game.log"
+printf '%s %s 1 0\n' 1000000000000 55 1000040000000 110 1000060000000 165 >"$S/log-stamps.txt"
+L "$S" "$T/snx.png" --at 0.01 --ms 30 --palette "$T/occ.palette.json"
+check "a run folder with no frames.txt: the frames from the game log, the source said, the same rows" '[ $rc = 0 ] && has "frames: 2; frame source: the game log'"'"'s perf: lines" "$out" && piece "GPU renderer" 11 2.000 6.000 run fa "$(colour fa)"'
 # refusals
 L "$R" "$T/x.png" --at 50 --ms 30
 check "a slice with no switch event is refused, saying where" '[ $rc = 1 ] && has "no switch event from 50 s to 50.03 s" "$out"'
@@ -92,7 +102,7 @@ L "$R" "$T/x.png" --guests 99
 check "--guests 99 is refused, the range said" '[ $rc = 2 ] && has "--guests 99 is not a whole number from 0 to 16" "$out"'
 mkdir -p "$T/bare"
 L "$T/bare" "$T/x.png"
-check "a run that lacks files names each" '[ $rc = 1 ] && has "lacks switches.txt.zst, perf-script.txt.zst, window.txt, frames.txt, fgx/all.folded" "$out"'
+check "a run that lacks files names each" '[ $rc = 1 ] && has "lacks switches.txt.zst, perf-script.txt.zst, fgx/all.folded, frames.txt and window.txt, or game.log and log-stamps.txt" "$out"'
 L "$R" "$T/x.png" --palette "$T/none.json"
 check "a palette that cannot be read is refused, saying why" '[ $rc = 1 ] && has "--palette $T/none.json" "$out"'
 L --help
