@@ -92,6 +92,21 @@ patience_for() { # in pmin the minutes of a LOCK_PATIENCE ten times the longest 
     pmin=$(LC_ALL=C awk -v ms="$ms" 'BEGIN { m = ms * 10 / 60000; printf "%.4f", (m < 0.05 ? 0.05 : m) }')
 }
 lkl() { timeout 120 bash "$L" "$@"; }
+defers_by() { # LABEL: until the exclusive request in T that registered LABEL defers, up to 20 s past the time its mark
+    # says its LOCK_PATIENCE runs out (when it asked, field 6, and its patience, field 9). The patience is ten build
+    # starts, and a defer comes one start, the patience and a turn of its loop after the request: on a 4-CPU runner with
+    # every case at once, starts of 1.5 to 1.8 s made it 0.25 to 0.30 min, and a fixed 20 s from the request ran out
+    # first (2 CI runs). Until it has a mark, 20 s
+    local end=$((SECONDS + 20)) a p
+    until is_state "$1" defers; do
+        a=$(xfield 6) p=$(xfield 9)
+        if [[ $a =~ ^[0-9]+$ && $p =~ ^[0-9]+$ ]]; then
+            past $((a + p)) 20000 || { sleep 0.05; continue; }
+        elif [ "$SECONDS" -lt "$end" ]; then sleep 0.05; continue; fi
+        echo "FAIL timed out waiting for '$1' to defer (asked ${a:-?} us, patience ${p:-?} us, now $(date +%s%6N) us)"
+        return 1
+    done
+}
 seen_all() { # CMD REGEX...: an output of lock.sh's CMD, read again for up to 20 s, that matches every REGEX; the last
     # one read is printed when none does
     local cmd=$1 out re miss end=$((SECONDS + 20)); shift
@@ -552,7 +567,7 @@ case_patience() { # an exclusive wait that shared holders keep out past LOCK_PAT
     LOCK_LABEL="the early build" lk build sh -c "$(stamp b0)" &
     check "a build gives way to it while its LOCK_PATIENCE=$pmin min lasts" \
         "wait_for \"is_state 'the early build' yields\" && is_state 'the timing' asks && [ ! -e '$T/b0' ]"
-    check "it defers once its LOCK_PATIENCE runs out (LC_ALL=$loc)" "wait_for \"is_state 'the timing' defers\""
+    check "it defers once its LOCK_PATIENCE runs out (LC_ALL=$loc)" "defers_by 'the timing'"
     check "the build that gave way runs then, while the holder still holds" "wait_for \"[ -s '$T/b0' ]\" && [ ! -e '$T/h.end' ]"
     check "status lists it once, as deferring, with when it deferred and the LOCK_PATIENCE given, who keeps it out since when, and when it asks again with the LOCK_RETRY given" \
         "seen_all status '^  defers +exclusive +medium +pid [0-9]+ +the timing\$' \
@@ -577,7 +592,7 @@ case_retry() { # a deferring wait asks again LOCK_RETRY after it deferred, and o
     LOCK_LABEL="the blocker" lkl build sh -c "$(hold_until h)" &
     wait_for "[ -e '$T/h' ]"
     LOCK_PATIENCE=$pmin LOCK_RETRY=0.01 LOCK_LABEL="the timing" LOAD_MAX=1000 lkl measure sh -c "$(stamp m)" &
-    wait_for "is_state 'the timing' defers"
+    defers_by 'the timing'
     first=$(xfield 7)
     LOCK_LABEL="the later build" lkl build sh -c "$(hold_until b1)" &
     wait_for "[ -e '$T/b1' ]"
@@ -590,7 +605,7 @@ case_retry() { # a deferring wait asks again LOCK_RETRY after it deferred, and o
     LOCK_LABEL="the late build" lk build sh -c "$(stamp b3)" &
     check "a new build gives way to it again" "wait_for \"is_state 'the late build' yields\" && [ ! -e '$T/b3' ]"
     check "with the later build still holding, it defers again when its new LOCK_PATIENCE runs out" \
-        "wait_for \"is_state 'the timing' defers\" && [ \"\$(xfield 7)\" -gt '$first' ]"
+        "defers_by 'the timing' && [ \"\$(xfield 7)\" -gt '$first' ]"
     check "the build that gave way runs then" "wait_for \"[ -s '$T/b3' ]\" && [ ! -e '$T/b1.end' ]"
     check "status says it asked again, deferred again, and who keeps it out now" \
         "seen_all status '^ +waiting since [0-9:]+ \([0-9]+ (s|min)\), asked again at [0-9:]+, deferred at [0-9:]+ \(LOCK_PATIENCE=$pmin min\)' \
