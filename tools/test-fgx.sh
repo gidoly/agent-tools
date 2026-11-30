@@ -120,6 +120,75 @@ check "PROG=CODE: the game's code DSO named apart from the runner's, 4/7 of the 
 check "PROG=CODE: the runner's frames are the runtime's (svc_wait: HLE kernel)" \
     near "$(gval 'runtime: HLE kernel (threads, sync, svc)')" "$(awk 'BEGIN{print 1/7}')"
 check "PROG=CODE: a thread with the game's code in its stacks is a game thread" grep -q $'^101\t.*\tgame\t' "$D/out-game/roles.tsv"
+# a runtime that names its threads (ScarletNX: "GPU renderer", "guest"): each row of roles.tsv has its own thread's name
+sed "s#^$P 100/102 #GPU renderer 100/102 #" "$D/script.txt" > "$D/named.txt"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/named.txt" "$D/t0.txt" "$D/t1.txt" 600 "$D/out-named" > /dev/null
+check "roles.tsv: a named thread's row has its own name, and its role is that name" \
+    grep -q $'^102\tGPU renderer\tGPU renderer\t' "$D/out-named/roles.tsv"
+check "roles.tsv: the other threads' rows keep the process's name" grep -q $'^101\t'"$P"$'\tgame\t' "$D/out-named/roles.tsv"
+# a function that LTO promoted has a ".llvm.N" suffix, a hash that changes from build to build: two builds must give
+# it one name, so that a comparison of the two puts its samples in one row and one colour
+mkdir -p "$D/map-lto"
+sed 's#\ttex_check\t#\ttex_check.llvm.123456789\t#' "$D/map/symtab.tsv" > "$D/map-lto/symtab.tsv"
+cp "$D/map/srcmap.tsv" "$D/map-lto/"
+sed 's# tex_check (# tex_check.llvm.987654321 (#' "$D/script.txt" > "$D/lto.txt"
+python3 -I "$A/fgx.py" report $P "$D/map-lto" "$D/lto.txt" "$D/t0.txt" "$D/t1.txt" 600 "$D/out-lto" > /dev/null
+check "a .llvm.N suffix: the function keeps its name, file and category in top-runtime" \
+    grep -q $'^tex_check\tnx/gpu/vk/texture.c\truntime: Vulkan renderer\t' "$D/out-lto/top-runtime.tsv"
+check "a .llvm.N suffix: the folded stacks are those of the build with no suffix" cmp -s "$D/out/all.folded" "$D/out-lto/all.folded"
+# perf record with no --call-graph: perf script pads the comm and puts the ip on the header line
+printf ' %s 100/101 1.1:       4000 cycles:u:      7f0000001000 fn_71001000 (%s)\n' $P "$D/${P}_code.so" > "$D/nochain.txt"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/nochain.txt" "$D/t0.txt" "$D/t1.txt" 600 "$D/out-nochain" 2> "$D/nochain.err"
+rc=$?
+check "a perf script with no call chains is refused, naming --call-graph" bash -c \
+    "[ $rc -ne 0 ] && grep -q 'no call chains: record with --call-graph' '$D/nochain.err'"
+# the threads as ScarletNX names them: the process's first thread keeps the process's name, 15 hex digits (the made-up
+# title ID cut as the kernel cuts it), two guest threads, a guest thread the game named "main", and "GPU renderer"
+H=0100aaaabbbb000
+mkdir -p "$D/names"
+cat > "$D/names/script.txt" <<S
+$H 200/200 2.0: 1000 cycles:u:
+	    555500001010 main ($D/$P)
+
+guest 200/201 2.1: 4000 cycles:u:
+	    7f0000001000 fn_71001000 ($D/${P}_code.so)
+	    555500002010 thread_main ($D/$P)
+
+guest 200/202 2.2: 4000 cycles:u:
+	    7f0000001000 fn_71001000 ($D/${P}_code.so)
+	    555500002010 thread_main ($D/$P)
+
+main 200/203 2.3: 4000 cycles:u:
+	    7f0000001000 fn_71001000 ($D/${P}_code.so)
+	    555500002010 thread_main ($D/$P)
+
+GPU renderer 200/204 2.4: 3000 cycles:u:
+	    555500004010 tex_check ($D/$P)
+	    555500003010 gpu_thread ($D/$P)
+
+S
+printf '# 100.0\n200\t%s\t1.00\t0.10\n201\tguest\t1\t0\n202\tguest\t1\t0\n203\tmain\t1\t0\n204\tGPU renderer\t1\t0\n205\t%s\t1\t0\n' $H $H > "$D/names/t0.txt"
+printf '# 110.0\n200\t%s\t1.10\t0.10\n201\tguest\t2\t0\n202\tguest\t2\t0\n203\tmain\t2\t0\n204\tGPU renderer\t2\t0\n205\t%s\t1.5\t0\n' $H $H > "$D/names/t1.txt"
+mkdir -p "$D/names/out"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/names/script.txt" "$D/names/t0.txt" "$D/names/t1.txt" 600 "$D/names/out" \
+    > "$D/names/out/stdout" 2>&1
+check "names: the process's first thread is \"process\"" grep -q $'^200\tprocess\tprocess\t' "$D/names/out/roles.tsv"
+check "names: a guest thread named main keeps \"main\", apart from the first thread" grep -q $'^203\tmain\tmain\t' "$D/names/out/roles.tsv"
+check "names: guest threads with game code are \"game\", GPU renderer keeps its name" bash -c \
+    "grep -q \$'^201\tguest\tgame\t' '$D/names/out/roles.tsv' && grep -q \$'^204\tGPU renderer\tGPU renderer\t' '$D/names/out/roles.tsv'"
+check "names: no output of the report holds the 15 hex digits (a thread with no samples included)" \
+    bash -c "! grep -rqi '$H' '$D/names/out'"
+# no /proc files (- for both): the split is of the samples' user cycles, and the report says so
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/script.txt" - - 600 "$D/out-noproc" > "$D/noproc.out" 2>&1; rc=$?
+nval() { awk -F'\t' -v k="$1" '$1==k{print $2}' "$D/out-noproc/split.tsv"; }
+check "no /proc files: exit 0, and the report says the split is of the samples alone" bash -c \
+    "[ $rc = 0 ] && grep -q 'No /proc files (TASKS_START and TASKS_END are -): the split is of the samples alone' '$D/out-noproc/report.md'"
+check "no /proc files: the roles in G user cycles, no sys seconds, and no kernel row" bash -c \
+    "grep -q '| role | threads | user G cycles | sys s |' '$D/out-noproc/report.md' && ! grep -q '^kernel' '$D/out-noproc/split.tsv'"
+check "no /proc files: the Vulkan renderer's share is its cycles over all (6500 of 20000)" \
+    grep -q $'^runtime: Vulkan renderer\t0.000\t0.3250\t' "$D/out-noproc/split.tsv"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/script.txt" - "$D/t1.txt" 600 "$D/out-half" > "$D/half.out" 2>&1; rc=$?
+check "one /proc file and - is refused" bash -c "[ $rc != 0 ] && grep -q 'or - for both' '$D/half.out'"
 python3 -I - "$A" "$D/script.txt" > "$D/times" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])

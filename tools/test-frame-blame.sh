@@ -91,6 +91,7 @@ check "main blocked in the queue's wait, named by its last sample before, once a
 check "blocked.csv: every row the report cuts, over the whole window too: main 39 ms in the slow frame, 9 in the others, 9.388 over all 77" 'b=$(tr -d "\r" <"$R/blame/blocked.csv") && grep -qx "main,plat_wait_word < gq_read_wait < main,9.388,1.000,39.000,1.000,8.999,1.000" <<<"$b" && grep -qx "GPU,tex_check < gpu_thread,4.935,0.987,0.000,0.000,5.000,1.000" <<<"$b" && head -1 <<<"$b" | grep -qx "group,blocked_in,ms_a_frame,times_a_frame,ms_a_slow_frame,times_a_slow_frame,ms_a_frame_others,times_a_frame_others"'
 check "what ran: the GPU thread in tex_check, the guest thread in game code" 'grep -q "| GPU | \`tex_check (runtime: Vulkan renderer)\` | 100.0 | 100.0 |" "$R/blame/report.md" && grep -q "| guest | \`game code (game code)\` |" "$R/blame/report.md"'
 check "the slowest frame first in its table, each main group's run/CPU wait/blocked" 'grep -A3 "^## The slowest frames" "$R/blame/report.md" | tail -1 >/dev/null; grep -q "^| 0.49 | 40.0 | 35/2/3 \`tex_check\` | 1/0/39 \`plat_wait_word\` |" "$R/blame/report.md"'
+check "the sampling rate is the run's own (a sample a frame a thread here), not a fixed 199 Hz" 'grep -q "user mode, 1.0 samples a frame in the busiest thread, " "$R/blame/report.md" && ! grep -q "199 Hz" "$R/blame/report.md"'
 check "blame.png is a PNG" '[ "$(head -c 8 "$R/blame/blame.png" | od -An -tx1 | tr -d " \n")" = 89504e470d0a1a0a ]'
 
 # a line at a time: each write lands in the present of the frame it wrote, the same zero
@@ -166,6 +167,40 @@ kill $st; wait $st
 check "stamps: one line a write, sizes in 1024-byte blocks while frames were drawn, the newlines counted" '[ "$(awk "\$2 > 0 && \$2 % 1024" "$S/flushes.txt" | wc -l)" -le 1 ] && [ "$(awk "\$2 > 0" "$S/flushes.txt" | wc -l)" -ge 7 ] && [ "$(tail -1 "$S/flushes.txt" | cut -d" " -f3)" = 401 ]'
 out=$(python3 -I "$TOOLS/frame-stamps.py" "$S/a" "$S/b" --pid x 2>&1); rc=$?
 check "stamps: a --pid that is no number is refused" '[ $rc = 2 ] && has "--pid x is not a process number" "$out"'
+# ---- a ScarletNX run folder: no overlay layer, the frames from the game log's perf lines (runlog.py) ----
+S=$T/snx
+cp -a "$T/keep" "$S" && rm -f "$S/frames.txt" "$S/flushes.txt" "$S/window.txt"
+python3 -I - "$S" <<'EOF'
+import sys
+S = sys.argv[1]
+Z = 1_000_000_000_000
+fr = [10_000] * 100
+fr[49] = 40_000
+ends = [0]
+for us in fr:
+    ends.append(ends[-1] + us)
+# a perf line at 0, 20, 40, 60, 80 and 100 presents, each seen 0.2 ms after the present, other lines between
+log, st, size = [], [], 0
+for n in (0, 20, 40, 60, 80, 100):
+    for line in ("vulkan: a line between\n", f"perf: 50.0 frames a second over 5.0 s ({n} shown in all)\n"):
+        size += len(line.encode())
+        log.append(line)
+    st.append(f"{Z + ends[n] * 1000 + 200_000} {size} {len(log)} 0\n")
+open(f"{S}/game.log", "w").write("".join(log))
+open(f"{S}/log-stamps.txt", "w").write("".join(st))
+EOF
+B "$S"
+check "a run folder with no frames.txt: the frames from the game log, the source said on stdout and in the report" '[ $rc = 0 ] && has "Frame source: the game log'"'"'s perf: lines (6 placed on CLOCK_MONOTONIC by log-stamps.txt, about 5 s apart)" "$out" && grep -q "Frame source: the game log" "$S/blame/report.md"'
+check "the game log: frames 41 to 60 are equal parts of their window (230 ms over 20), no window.txt: every frame" 'grep -q "^41,0.400,11.500,0," "$S/blame/frames.csv" && [ "$(tail -n +2 "$S/blame/frames.csv" | wc -l)" = 100 ]'
+S2=$T/snx2
+cp -a "$T/keep" "$S2" && rm -f "$S2/frames.txt" "$S2/flushes.txt" "$S2/window.txt"
+B "$S2"
+check "a run folder with neither frames.txt nor game.log is refused, naming both" '[ $rc = 1 ] && has "has neither frames.txt (the overlay layer" "$out" && has "nor game.log and log-stamps.txt" "$out"'
+printf 'perf: 50.0 frames a second over 5.0 s (10 shown in all)\n' > "$S2/game.log"
+echo "1000 60 1 0" > "$S2/log-stamps.txt"
+B "$S2"
+check "a game log with one perf line placed is refused, saying two are needed" '[ $rc = 1 ] && has "1 perf lines, 1 of them placed by" "$out" && has "two are needed" "$out"'
+
 # ---- stall-sampler.py on a made-up /proc: a thread in D on a ZFS read that takes major faults while no frame comes ----
 F=$T/fp
 mkdir -p "$F/proc/77/task/11" "$F/proc/77/task/12"

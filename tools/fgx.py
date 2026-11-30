@@ -6,6 +6,8 @@
       MAPDIR/srcmap.tsv: name -> source files, those and the inlined ones' definitions in SRC/src (a function
       defined at column 0)
   fgx.py report PROG[=CODE] MAPDIR TEXT TASKS_START TASKS_END PRESENTS OUTDIR
+      TASKS_START and TASKS_END are taskstat.py's /proc reads before and after the window, or - for both: then the
+      split is of the samples' user cycles alone (G cycles, M cycles a present), with no kernel time
       PROG is the runtime's basename as perf names its DSO (the copy's program), its game code PROG_code.so, or CODE
       when given (a run through the runner's --game: the runtime is the runner, the code the game's). Writes
       OUTDIR/roles.tsv, all.folded, runtime.folded, palette.map (flamegraph.pl --cp colours by category),
@@ -41,6 +43,8 @@ import subprocess
 import sys
 
 HEAD = re.compile(r"^(\S.*?)\s+(\d+)(?:/(\d+))?\s+(?:\[\d+\]\s+)?([\d.]+):\s+(\d+)\s+(\S+):\s*$")
+# perf script of a record with no -g or --call-graph: the comm padded, the ip and symbol on the header line
+NO_CHAIN = re.compile(r"^\s*\S.*?\s+\d+(?:/\d+)?\s+(?:\[\d+\]\s+)?[\d.]+:\s+\d+\s+\S+:\s+[0-9a-f]+\s")
 FRAME = re.compile(r"^\s+([0-9a-f]+)\s+(.*?)\s+\((.*)\)\s*$")
 ENTRIES = ("main", "gpu_thread", "rec_thread", "release_thread", "pipe_worker", "pf_load_thread", "audio_clock",
            "worker", "ww_scanner", "thread_resume_main", "thread_main", "kicker", "display_thread",
@@ -74,6 +78,7 @@ SYSLIB = re.compile(r"^(libc\.so|libm\.so|libstdc\+\+|libgcc_s|ld-linux|libSDL3|
 # the runtime's own copies of the C library's functions, and code with no source under src/ (SDL, xxHash, OpenSSL
 # linked in), count as their caller's, as a system library does
 PASS = {"memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp", "strncmp", "bcmp"}
+LLVM_SUFFIX = re.compile(r"\.llvm\.\d+$")
 JIT = re.compile(r"^memfd:snx-jit")  # the game's blocks the JIT compiled at run time
 COLORS = {  # flamegraph.pl palette.map colours by category
     "game code": "rgb(70,130,180)",
@@ -139,11 +144,14 @@ def parse(path):
             continue
         f = FRAME.match(line)
         if not (f and cur):
+            if NO_CHAIN.match(line):
+                sys.exit(f"fgx.py: {path}: a sample with its ip on the header line, so perf recorded no call chains: "
+                         f"record with --call-graph dwarf (or fp): {line!r}")
             sys.exit(f"fgx.py: unknown line in a sample: {line!r}")
         dso = f.group(3)
         if dso == "[unknown]" and len(f.group(1)) == 16 and f.group(1).startswith("ffff"):
             dso = "[kernel]"
-        sym = re.sub(r"\+0x[0-9a-f]+$", "", f.group(2))
+        sym = plain(re.sub(r"\+0x[0-9a-f]+$", "", f.group(2)))
         cur.frames.append((sym, dso if dso in ("inlined",) or dso.startswith("[") else os.path.basename(dso),
                            int(f.group(1), 16)))
     if cur:
@@ -172,12 +180,18 @@ def load_srcmap(path):
     return m
 
 
+def plain(name):
+    """a function's name with no ".llvm.N" suffix: LLVM gives a static function that LTO or ThinLTO promotes a hash of
+    its module, which changes from build to build, so one function in two builds would have two names"""
+    return LLVM_SUFFIX.sub("", name)
+
+
 def load_symtab(path):
     out = []
     with open(path) as f:
         for line in f:
             a, n, name, fl = line.rstrip("\n").split("\t")
-            out.append((int(a, 16), int(n, 16), name, fl))
+            out.append((int(a, 16), int(n, 16), plain(name), fl))
     out.sort()
     return out
 
@@ -277,8 +291,17 @@ def tidy(sym, dso):
     return sym.replace(";", ":").replace('"', "").replace("'", "")
 
 
+HEX_NAME = re.compile(r"[0-9A-Fa-f]{15,}")
+
+
+def thread_name(comm):
+    """a thread's name as the outputs show it: a name of 15 or more hex digits is the process's own (a title ID, cut
+    to 15 characters by the kernel), which never goes into a report, a table or a chart: "process" in its place"""
+    return "process" if HEX_NAME.fullmatch(comm) else comm
+
+
 def roles(samples, prog, code=None):
-    """tid -> role, as fg.py's roles."""
+    """tid -> role, as fg.py's roles; the process's first thread is "process", apart from a thread named "main"."""
     code = code or prog + "_code.so"
     comm, game, entry, leader = {}, collections.Counter(), {}, set()
     for s in samples:
@@ -293,10 +316,10 @@ def roles(samples, prog, code=None):
     out = {}
     for tid in comm:
         known = [e for e, _ in entry[tid].most_common() if e != "-"]
-        if comm[tid] != proc:
-            out[tid] = comm[tid].replace(";", ":")
-        elif tid in leader:
-            out[tid] = "main"
+        if tid in leader:
+            out[tid] = "process"
+        elif comm[tid] != proc:
+            out[tid] = thread_name(comm[tid]).replace(";", ":")
         elif game[tid]:
             out[tid] = "game"
         elif known:
@@ -337,9 +360,9 @@ def cmd_srcmap(binary, src, mapdir):
             p = line.split()
             if len(p) >= 4 and p[2] in "tTwW":
                 fl = p[4].split("/src/", 1)[1].rsplit(":", 1)[0] if len(p) >= 5 and "/src/" in p[4] else "-"
-                o.write(f"{p[0]}\t{p[1]}\t{p[3]}\t{fl}\n")
+                o.write(f"{p[0]}\t{p[1]}\t{plain(p[3])}\t{fl}\n")
                 if fl != "-":
-                    names[p[3]].add(fl)
+                    names[plain(p[3])].add(fl)
     define = re.compile(r"^(?!\s|#|/|\*|}|typedef|struct\s+\w+\s*{)[^;=(]*?\b([A-Za-z_]\w*)\s*\([^;]*$")
     for root, _, files in os.walk(os.path.join(src, "src")):
         for fn in files:
@@ -412,19 +435,28 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
     with open(os.path.join(outdir, "palette.map"), "w") as o:
         for k in sorted(palette):
             o.write(f"{k}->{palette[k]}\n")
-    # CPU seconds by role from /proc, split by cycles
-    a, b = tasks(start), tasks(end)
+    # CPU seconds by role from /proc, split by cycles; with no /proc files ("-"), the samples' user cycles alone
+    if (start == "-") != (end == "-"):
+        sys.exit("fgx.py: give both TASKS_START and TASKS_END, or - for both (the samples alone)")
+    no_proc = start == "-"
+    a, b = ({}, {}) if no_proc else (tasks(start), tasks(end))
     cpu = collections.defaultdict(lambda: [0.0, 0.0, 0])
+    if no_proc:  # G user cycles by role, from the samples
+        for tid, r in role.items():
+            cpu[r][2] += 1
+        for r, v in by_role.items():
+            cpu[r][0] = v / 1e9
     for tid, (comm, ut, stt) in b.items():
         u0, s0 = a.get(tid, (comm, 0.0, 0.0))[1:]
-        rr = role.get(tid, "(no samples) " + comm)
+        rr = role.get(tid, "(no samples) " + thread_name(comm))
         cpu[rr][0] += ut - u0
         cpu[rr][1] += stt - s0
         cpu[rr][2] += 1
+    comm = {s.tid: thread_name(s.comm) for s in samples}
     with open(os.path.join(outdir, "roles.tsv"), "w") as o:
         o.write("# tid\tcomm\trole\tentries seen (samples)\n")
         for tid in sorted(role):
-            o.write(f"{tid}\t{samples[0].comm}\t{role[tid]}\t"
+            o.write(f"{tid}\t{comm[tid]}\t{role[tid]}\t"
                     + " ".join(f"{e}:{n}" for e, n in entry[tid].most_common()) + "\n")
     cats = list(COLORS)[:-1]
     split = collections.Counter()  # category -> CPU seconds
@@ -436,9 +468,12 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
                 split[c] += u * v / rt
         elif u:
             split["(threads with no samples)"] += u
-        split["kernel"] += stt
+        if not no_proc:
+            split["kernel"] += stt
     secs = sum(split.values())
     if secs <= 0:
+        if no_proc:
+            sys.exit("fgx.py: the samples hold no cycles: nothing to split")
         sys.exit(f"fgx.py: the threads of {start} and {end} used no CPU time in the window, or none of them is in the "
                  f"samples ({len(cpu)} threads read, {len(by_role)} roles sampled): nothing to split")
     frames = int(presents)
@@ -461,14 +496,23 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
         for (lf, caller, c), v in libc.most_common(40):
             o.write(f"{lf}\t{caller}\t{c}\t{v / total:.5f}\n")
     # report.md
-    out = [f"{len(samples)} samples, {total / 1e9:.2f} G user cycles; {secs:.2f} CPU s in the window "
-           f"(/proc, kernel included), {frames} presents: {1000 * secs / frames:.2f} CPU ms a present.",
+    if no_proc:
+        unit, per, how = "G cycles", "M cycles a present", "user cycles of the samples"
+        first = (f"{len(samples)} samples, {total / 1e9:.2f} G user cycles, {frames} presents: "
+                 f"{1000 * secs / frames:.2f} M user cycles a present. No /proc files (TASKS_START and TASKS_END are -): "
+                 f"the split is of the samples alone, with no kernel time and no CPU seconds.")
+    else:
+        unit, per, how = "CPU s", "ms a present", "CPU seconds; kernel from /proc"
+        first = (f"{len(samples)} samples, {total / 1e9:.2f} G user cycles; {secs:.2f} CPU s in the window "
+                 f"(/proc, kernel included), {frames} presents: {1000 * secs / frames:.2f} CPU ms a present.")
+    out = [first,
            f"Runtime load address {base:#x}" if base is not None else "Runtime load address unknown: names only", ""]
-    out.append("### Split by category (CPU seconds; kernel from /proc)")
+    out.append(f"### Split by category ({how})")
     out.append("")
-    table(out, ("category", "CPU s", "%", "ms a present"),
+    table(out, ("category", unit, "%", per),
           [(c, f"{v:.2f}", pct(v, secs), f"{1000 * v / frames:.2f}") for c, v in split.most_common()])
-    out.append("### Roles (CPU s from /proc; % of the role's user cycles by category)")
+    out.append(f"### Roles ({'G user cycles of the samples' if no_proc else 'CPU s from /proc'}; % of the role's user "
+               "cycles by category)")
     out.append("")
     rows = []
     for r, (u, stt, k) in sorted(cpu.items(), key=lambda x: -(x[1][0] + x[1][1])):
@@ -476,8 +520,10 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
             continue
         rc, rt = role_cat.get(r, {}), by_role.get(r, 0)
         top = ", ".join(f"{c.replace('runtime: ', 'rt ')} {pct(v, rt)}" for c, v in rc.most_common(3)) if rt else "-"
-        rows.append((r, k, f"{u:.2f}", f"{stt:.2f}", f"{100 * (u + stt) / float(end_time(start, end)):.0f}", top))
-    table(out, ("role", "threads", "user s", "sys s", "% of one core", "top categories of its user cycles"), rows)
+        core = "-" if no_proc else f"{100 * (u + stt) / float(end_time(start, end)):.0f}"
+        rows.append((r, k, f"{u:.2f}", "-" if no_proc else f"{stt:.2f}", core, top))
+    table(out, ("role", "threads", "user G cycles" if no_proc else "user s", "sys s", "% of one core",
+                "top categories of its user cycles"), rows)
     out.append(f"### Runtime: the {TOP} functions with the most self time")
     out.append("")
     table(out, ("function", "file", "category", "% of all cycles", "% of runtime", "inclusive %", "thread"),

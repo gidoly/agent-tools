@@ -659,8 +659,10 @@ case_gpu_wait() { # a gpu run that waits for the GPU holds no CPU lock, so a mea
     wait_for "[ -e '$T/g' ]"
     lk gpu sh -c "$(stamp b)" &
     wait_for "[ \$(inkernel gpu waits WRITE) = 1 ]"
+    # one read can come while the second run still lets go of the CPU lock on its way to the GPU wait: wait for the
+    # state, so that only a run that holds the CPU lock while it waits fails
     check "a gpu run that waits for the GPU holds no CPU lock (the one that runs holds it alone)" \
-        "[ \$(inkernel cpu HOLDS READ) = 1 ]"
+        "wait_for \"[ \\\$(inkernel cpu HOLDS READ) = 1 ]\""
     LOAD_MAX=1000 lk measure sh -c "$(stamp m)" &
     wait_for "[ \$(inkernel cpu waits WRITE) = 1 ]"
     go g; wait

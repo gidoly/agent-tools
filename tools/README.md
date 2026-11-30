@@ -74,6 +74,28 @@ with DWARF stacks and its switch events on CLOCK_MONOTONIC, the overlay layer's 
 derive from them. `game-profile.sh` comes here with the measurement tools; until then each tool's `--help` lists the
 files it reads.
 
+### A ScarletNX run folder
+
+The folder `tools/snx-profile-run.sh` writes, for runs with no overlay layer (our A/B runs of the renderer). The
+tools read it as they read a run of `game-profile.sh`, and name the frame source they used.
+
+| File | What it holds |
+| --- | --- |
+| `perf.data` | `perf record -k CLOCK_MONOTONIC --switch-events --call-graph dwarf,16384 -e cycles:u -F HZ -- CMD`, from the game's start (not `-p`, which can lose the mappings of a large process) |
+| `game.log` | the game's stdout and stderr: the runtime's log, with `--stats=1` its `perf:` line every 5 s, with `--draw_timing=1` the draw phases |
+| `log-stamps.txt` | `frame-stamps.py` on `game.log`: when each write landed on CLOCK_MONOTONIC, which places each `perf:` line on perf's clock |
+| `frames.txt`, `flushes.txt`, `window.txt` | optional: the overlay layer's frames, stamped. With them the frames come from the overlay; without them from the `perf:` lines (`runlog.py`), each 5 s window cut in equal frames, so a slow frame shows only as a slow window. `window.txt` is optional with the game log (every frame without it) |
+| `prog.txt` | the runtime's path, then `code PATH` of its game module |
+| `meta.txt` | the command, date, kernel, CPU, governor, load average, perf's rate, whether the runtime went into the build-id cache, the exit code |
+| `perf-script.txt.zst`, `switches.txt.zst`, `map/`, `fgx/`, `blame/`, `analyze.txt` | what the analysis derives: `fgx.py report` with no /proc files (`- -`), then `frame-blame.py`; `analyze.txt` says how each step ended |
+
+- `tools/snx-profile-run.sh RUN [--freq HZ] [--runtime PATH] [--code PATH] [--src DIR] [--buildid-dir DIR] -- CMD...`
+  runs one game command under perf into the run folder RUN, puts the runtime into perf's build-id cache (so a later
+  copy of another runtime to its path keeps its symbols), and analyzes it. Run it from the game's folder, as the game
+  command needs. Exit code: CMD's. Refuses a folder that holds a perf.data, a command with no `--` before it, a bad
+  `--freq`, a runtime that is no file. Gate test `tools/test-snx-profile-run.sh` (with `bash`, not a game; it skips
+  the recording where perf cannot record).
+
 A way to use them, on two runs to compare (a change against main, one setting on and off):
 
 ```sh
@@ -87,7 +109,8 @@ tools/frame-blame.py RUN_A
 tools/frame-chart.py --out frames.png "main=RUN_A" "with the change=RUN_B"
 ```
 
-The occupancy is a mean over thousands of frames, and perf's default 199 samples a second is enough for it. A timeline
+The occupancy is a mean over thousands of frames, and `game-profile.sh`'s default of 199 samples a second (perf's
+own default is 4000) is enough for it. A timeline
 looks at a few frames, where a short running stretch at 199 Hz often holds no sample and is drawn hatched; record those
 runs at about 2000 a second (`PROFILE_PERF_FREQ=1999` in `game-profile.sh`) over a short window (10 s), since the data
 grows with the rate.
@@ -112,6 +135,12 @@ grows with the rate.
   comes). Gate test `tools/test-frame-blame.sh`.
 - `tools/fgx.py report|srcmap|compile ...` where the samples go: each one's category (game code, the runtime's parts,
   system libraries by their caller), the folded stacks (fgx/all.folded) and a report. Gate test `tools/test-fgx.sh`.
+- `tools/snx-log.py [--from S] [--to S] LOG...` the numbers of ScarletNX game logs of an A/B comparison, a row a run and
+  a row a build (`PREFIX-N-BUILD.log`): the median fps of the `perf:` lines in the window, the frames over 50 ms, the
+  renderer thread's ms a present, the ns a draw of each `draw_timing` phase (resolved there and made ahead apart), the
+  1-minute load from LOG's `.load`, FATAL lines and crashes; each build's median and spread, and the runs' order
+  (A B B A). Refuses a missing log, a window with no `perf:` line, a bad `--from` or `--to`. Gate test
+  `tools/test-snx-log.sh`.
 - `tools/frame-chart.py [--window S E | --frames F L] [--limit FPS] [--memory CSV] [--hist] --out FILE.png LABEL=RUN...`
   a game's frame times, a series a run: each frame on one scale, the percentile curve and the table (p50 to p99.9,
   frames over 50 and 100 ms; `--limit` adds the slowest second's fps). Colours from `tools/chart_style.py` (validated,
