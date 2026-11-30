@@ -10,7 +10,7 @@
 set -u
 export LC_ALL=C
 # Run under lock.sh itself, as every test is: the label and level it was given are not the cases'.
-unset LOCK_LABEL LOCK_PRIORITY LOCK_PATIENCE LOCK_RETRY LOCK_DRAIN LOCK_BUILD_SLOTS
+unset LOCK_LABEL LOCK_PRIORITY LOCK_PATIENCE LOCK_RETRY LOCK_DRAIN LOCK_LOAD_WAIT LOCK_BUILD_SLOTS
 # The cases but split's run with no CPUs split (both lists empty): builds take the CPU lock shared, as before the split
 export LOCK_MEASURE_CPUS= LOCK_BUILD_CPUS=
 L=${LOCK_SH:-$(dirname "$(readlink -f "$0")")/lock.sh}
@@ -793,6 +793,31 @@ case_drain() { # with the CPUs split, a measurement that waits past LOCK_DRAIN f
         "[ $rc = 2 ] && grep -q \"LOCK_DRAIN='x' is not a number of minutes\" '$T/err'"
 }
 
+case_load_wait() { # a measurement drains the builds' lane before it waits for the load, the load on its CPUs being
+    # theirs too, and gives the CPU lock back once LOCK_LOAD_WAIT passed with the CPUs still busy: held without a
+    # bound, every build waited behind it. LOAD_MAX=0 is never met
+    local p rc
+    export LOCK_MEASURE_CPUS=0 LOCK_BUILD_CPUS=1
+    lkl build sh -c "$(hold_until long)" &
+    wait_for "[ -e '$T/long' ]"
+    LOCK_DRAIN=5 LOCK_LOAD_WAIT=5 LOAD_MAX=0 bash "$L" measure touch "$T/ran" 2> "$T/derr" & p=$!
+    check "with the load never under LOAD_MAX it drains the builds' lane first" \
+        "wait_for \"grep -q 'waits for the builds and tests of the builds. lane' '$T/derr'\""
+    kill "$p"; wait "$p"; go long; wait
+    export LOCK_MEASURE_CPUS= LOCK_BUILD_CPUS=
+    LOCK_LOAD_WAIT=0.02 LOAD_MAX=0 bash "$L" measure touch "$T/ran" 2> "$T/lerr" & p=$!
+    wait_for "[ \$(inkernel cpu HOLDS WRITE) = 1 ]"
+    timeout 15 bash "$L" build sh -c "$(stamp b)"; rc=$?
+    check "a build behind it runs once LOCK_LOAD_WAIT=0.02 min passed (exit $rc)" "[ $rc = 0 ] && [ -s '$T/b' ]"
+    check "the give-back names the busy CPUs and LOCK_LOAD_WAIT: $(grep -h 'stayed busy' "$T/lerr" | head -n 1)" \
+        "grep -qE 'CPUs stayed busy \([0-9.]+, LOAD_MAX=0\) for LOCK_LOAD_WAIT=0.02 min: it gives the CPU lock back' '$T/lerr'"
+    kill "$p"; wait "$p"
+    check "the measurement did not run" "[ ! -e '$T/ran' ]"
+    LOCK_LOAD_WAIT=x lk measure true 2> "$T/err"; rc=$?
+    check "LOCK_LOAD_WAIT=x is refused (exit $rc), named: $(cat "$T/err")" \
+        "[ $rc = 2 ] && grep -q \"LOCK_LOAD_WAIT='x' is not a number of minutes\" '$T/err'"
+}
+
 case_badcpus() { # with no CPU lists given, the topology's split leaves out the CPUs the lock folder's bad-cpus lists
     # (2026-11-26: a measurement the default put on the faulting core 2 died there); a wrong file stops the call, named
     local n
@@ -1053,7 +1078,7 @@ case_slots_live() { # lock.sh slots N sets the count for every request from then
 cases="wait_free share gpu_basic yield misc leftover fd superblock
     refuse low_measure low_load running high_measure equal fifo file gpu race shared stale gpu_kill gpu_shared
     busy notice hold patience retry behind minutes gpu_wait gpu_backoff split split_gpu_shared gap gap_line gap_full
-    drain badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
+    drain load_wait badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
     watched watched_split"
 R=$(mktemp -d)
 for c in $cases; do
