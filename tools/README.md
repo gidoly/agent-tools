@@ -74,6 +74,12 @@ with DWARF stacks and its switch events on CLOCK_MONOTONIC, the overlay layer's 
 derive from them. `game-profile.sh` comes here with the measurement tools; until then each tool's `--help` lists the
 files it reads.
 
+- `tools/thread-occupancy.py OUT.png LABEL=RUN... [--threads A,B] [--names N] [--title T]` each thread's running ms a
+  frame (frame-blame.py's normal frames), split by the function nearest each sample's leaf among the thread's 12
+  heaviest (its loops, inside over 60% of its samples, left out), a panel a run and one colour a function across them;
+  the game's code shows as `[game code]`. Writes OUT.tsv (every run, thread and function) and OUT.palette.json. Refuses
+  a run that lacks blame/report.md or fgx/all.folded (naming the file and what makes it), a thread named in
+  `--threads` that no run has, `--names` outside 1 to 18. Gate test `tools/test-thread-occupancy.sh`.
 - `tools/frame-blame.py RUN` what each thread did in each frame of the run's window and what the slow frames (1.5 times
   the median or more) hold that the others do not: running, waiting-for-a-CPU and blocked ms a frame per thread group,
   where each blocked, what ran. Writes RUN/blame/ (report.md, frames.csv, blocked.csv, blame.png). With
