@@ -53,6 +53,14 @@ else
         '[ "$(python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import fgx; s = [x for x in fgx.parse(sys.argv[2]) if x.comm == \"bash\"]; print(len(s) > 10 and any(len(x.frames) > 1 for x in s))" "$TOOLS" "$R/perf-script.txt.zst")" = True ]'
     check "fgx: the report of the samples alone, its presents from the last perf line" 'grep -q "8 presents: .*No /proc files" "$R/fgx/report.md"'
     check "frame-blame: the frames from the game log, the source said" 'grep -q "Frame source: the game log'"'"'s perf: lines (4 placed" "$R/blame/report.md"'
+    # a runtime on the cache's own file system: perf would hard-link it, and a later cp into the same path would change
+    # the cache entry. The run must cache a copy of its own.
+    cp "$(readlink -f "$(command -v sleep)")" "$T/rt-bin"
+    P "$T/run4" --runtime "$T/rt-bin" --buildid-dir "$B" -- "$T/rt-bin" 0
+    id4=$(perf buildid-list -i "$T/run4/perf.data" 2>/dev/null | awk -v b="$T/rt-bin" '$2 == b {print $1}')
+    e4=$(readlink -f "$B/.build-id/${id4:0:2}/${id4:2}" 2>/dev/null)
+    check "the build-id cache holds the run's own copy of the runtime, not a link to the file a later build replaces" \
+        '[ -n "$id4" ] && [ -e "$e4" ] && [ "$(stat -c %i "$e4")" != "$(stat -c %i "$T/rt-bin")" ]'
     P "$T/run3" --buildid-dir "$B" -- sh -c 'exit 3'
     check "the command's exit code is the script's, and said in meta.txt" '[ $rc = 3 ] && grep -qx "exit: 3" "$T/run3/meta.txt"'
 fi

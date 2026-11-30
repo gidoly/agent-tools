@@ -62,8 +62,13 @@ PERF=(perf)
     echo "perf: $(perf --version) at $FREQ Hz, paranoid $(cat /proc/sys/kernel/perf_event_paranoid)"
 } >"$RUN/meta.txt"
 { echo "$RT"; [ -n "$CODE" ] && echo "code $CODE"; } >"$RUN/prog.txt"
-if "${PERF[@]}" buildid-cache -a "$RT" 2>"$RUN/buildid.err"; then
-    echo "buildid-cache: $RT added" >>"$RUN/meta.txt"
+# perf buildid-cache -a hard-links the file where it can. A later cp of another build into the same path writes into
+# that inode, and the cache entry then holds the other build. So cache a copy that this run owns (a reflink where the
+# file system has them, so the copy costs no space there).
+CACHED="$RUN/runtime.$(basename "$RT")"
+cp --reflink=auto "$RT" "$CACHED" || die "cannot copy $RT to $CACHED"
+if "${PERF[@]}" buildid-cache -a "$CACHED" 2>"$RUN/buildid.err"; then
+    echo "buildid-cache: $RT added, as its copy $CACHED" >>"$RUN/meta.txt"
 else
     echo "buildid-cache: $RT not added: $(head -1 "$RUN/buildid.err")" >>"$RUN/meta.txt"
 fi
