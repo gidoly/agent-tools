@@ -36,3 +36,15 @@ These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
   commit, issue or pull request in N days, 30 by default), with each one's top permission; `--apply` takes a quiet
   member's or outside collaborator's write back to read and puts them in the team "inactive", owners never (their
   verdict says it is the owner's call), saving what they had for `--restore`. Gate test `tools/test-gh-activity.sh`.
+
+## The machine
+
+- `tools/lock.sh build|measure|gpu|gpu-shared|gpu-measure CMD...` runs CMD under the machine's locks, so builds, timed
+  runs and GPU runs share one machine without landing in each other's numbers: builds share a lane (at most
+  `LOCK_BUILD_SLOTS` at once, at nice 19), a measurement takes the CPUs exclusive (with the CPUs split, its own CPUs:
+  `LOCK_MEASURE_CPUS` and `LOCK_BUILD_CPUS`, else from the topology), a game takes the GPU exclusive, and tests that
+  time nothing share the GPU (`gpu-shared`). `LOCK_PRIORITY` (urgent, high, medium, low) orders who waits;
+  `lock.sh status`, `line` and `watch` show who holds and waits. The locks are flock on files under `CLAUDE_LOCK_DIR`
+  (`~/.local/state/claude-locks` by default): a run that dies lets go of them as its descriptors close. No build starts
+  while a GPU run labelled `$LOCK_WATCHED...` ("a person watches" by default) holds or waits. Gate test
+  `tools/test-lock.sh` (about 13 s, private lock folders).
