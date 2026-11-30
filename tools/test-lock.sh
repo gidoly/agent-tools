@@ -818,6 +818,27 @@ case_load_wait() { # a measurement drains the builds' lane before it waits for t
         "[ $rc = 2 ] && grep -q \"LOCK_LOAD_WAIT='x' is not a number of minutes\" '$T/err'"
 }
 
+case_nice() { # a build runs at nice 19 whatever the caller's niceness, with the CPUs split or not, and so does a
+    # gpu-shared test with them split: nice -n 19 adds to the caller's, and a caller at -4 ran its builds at 15. The
+    # caller's niceness here is a nice on PATH that says -4 with no arguments
+    local mode
+    mkdir -p "$T/bin"
+    printf '#!/bin/sh\n[ $# = 0 ] && { echo -4; exit 0; }\necho "$*" > "%s/nice.args"\nshift 2\nexec "$@"\n' "$T" > "$T/bin/nice"
+    chmod +x "$T/bin/nice"
+    for mode in "none build" "split build" "split gpu-shared"; do
+        set -- $mode
+        if [ "$1" = split ]; then export LOCK_MEASURE_CPUS=0 LOCK_BUILD_CPUS=1; else export LOCK_MEASURE_CPUS= LOCK_BUILD_CPUS=; fi
+        rm -f "$T/nice.args"
+        PATH="$T/bin:$PATH" lk "$2" true
+        check "CPUs split: $1; from a caller at -4 a $2 runs under nice -n 23: $(cat "$T/nice.args" 2>/dev/null)" \
+            "grep -q '^-n 23 true\$' '$T/nice.args'"
+    done
+    printf '#!/bin/sh\necho x\n' > "$T/bin/nice"
+    PATH="$T/bin:$PATH" lk build true 2> "$T/err"; rc=$?
+    check "a nice that gives no niceness stops the build (exit $rc), named: $(cat "$T/err")" \
+        "[ $rc = 2 ] && grep -q \"nice gave 'x'\" '$T/err'"
+}
+
 case_badcpus() { # with no CPU lists given, the topology's split leaves out the CPUs the lock folder's bad-cpus lists
     # (2026-11-26: a measurement the default put on the faulting core 2 died there); a wrong file stops the call, named
     local n
@@ -1078,7 +1099,7 @@ case_slots_live() { # lock.sh slots N sets the count for every request from then
 cases="wait_free share gpu_basic yield misc leftover fd superblock
     refuse low_measure low_load running high_measure equal fifo file gpu race shared stale gpu_kill gpu_shared
     busy notice hold patience retry behind minutes gpu_wait gpu_backoff split split_gpu_shared gap gap_line gap_full
-    drain load_wait badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
+    drain load_wait nice badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
     watched watched_split"
 R=$(mktemp -d)
 for c in $cases; do

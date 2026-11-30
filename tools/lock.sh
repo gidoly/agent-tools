@@ -1,8 +1,8 @@
 #!/bin/bash
 # lock.sh: one machine, several sessions and agents. Locks taken in a fixed order, so nobody deadlocks and no run
 # lands inside a timing measurement.
-#   lock.sh build   CMD...  shared CPU lock: builds, ctest, recompiles, anything that tolerates company. With the CPUs
-#                           split (below), the builds' lock instead, on the builds' CPUs at nice 19: it waits for no
+#   lock.sh build   CMD...  shared CPU lock at nice 19: builds, ctest, recompiles, anything that tolerates company. With
+#                           the CPUs split (below), the builds' lock instead, on the builds' CPUs: it waits for no
 #                           measurement and keeps none out. It does not start while a GPU request labelled
 #                           "$LOCK_WATCHED..." holds or waits (a person plays it), and starts by itself once none does
 #   lock.sh measure CMD...  exclusive CPU lock, then the builds' lane drained, then waits (LOCK_LOAD_WAIT at most) for
@@ -797,6 +797,13 @@ run_fwd() { # CMD...: runs CMD, with descriptors 7, 8, 9 and the slot's closed, 
     return "$rc"
 }
 
+nice19() { # in nice19 the command words that run a command at nice 19: nice -n adds to the niceness of this process, and
+    # a caller at -4 ran its builds at 15
+    local n
+    n=$(nice) && [[ $n =~ ^-?[0-9]+$ ]] || { echo "lock.sh: nice gave '$n', not this process's niceness" >&2; exit 2; }
+    nice19=(nice -n $((19 - n)))
+}
+
 label() { # PID: the label its lock.sh registered, else its command line
     local p=$1 c
     while [ -n "$p" ] && [ "$p" != 1 ]; do
@@ -1141,9 +1148,10 @@ case $mode in
         slot_take
         if [ -n "$BC" ]; then LOCK_SLOT_FD=$slotfd flock -o -s "$BUILDL" "$BASH" "$0" _lane "$@"
         else LOCK_SLOT_FD=$slotfd flock -o -s "$CPU" "$BASH" "$0" _cmd "$@"; fi ;;
-    _cmd) # a build's command with no CPUs split, under the CPU lock: its slot's descriptor closed
+    _cmd) # a build's command with no CPUs split, under the CPU lock, at nice 19: its slot's descriptor closed
         slot_close
-        exec "$@" ;;
+        nice19
+        exec "${nice19[@]}" "$@" ;;
     # The builds' lane once its lock is held, at nice 19: on the builds' CPUs while a measurement holds the CPU lock,
     # else on every CPU it was given. A measurement that asks later lets it end on those CPUs: it waits for the
     # whole lane (the builds' lock exclusive), and moving the lane to the builds' CPUs only made that wait longer
@@ -1152,7 +1160,8 @@ case $mode in
         [ -z "${LOCK_BWAIT:-}" ] || rm -f "$LOCK_BWAIT"
         slot_close
         cpu_holders
-        if [ "$hx" = 1 ]; then exec taskset -c "$BC" nice -n 19 "$@"; else exec nice -n 19 "$@"; fi ;;
+        nice19
+        if [ "$hx" = 1 ]; then exec taskset -c "$BC" "${nice19[@]}" "$@"; else exec "${nice19[@]}" "$@"; fi ;;
     # A hold takes no build slot: it guards a process from measurements and runs no CPU work, and waiting in the slots'
     # line would leave root's zfs pull unguarded while the builds run
     hold)
@@ -1170,7 +1179,8 @@ case $mode in
         # The slot stays with this process, never with the command
         if [ "$mode" = gpu-shared ] && [ -n "$BC" ]; then
             cpu_holders
-            pin=(nice -n 19); [ "$hx" = 1 ] && pin=(taskset -c "$BC" nice -n 19)
+            nice19
+            pin=("${nice19[@]}"); [ "$hx" = 1 ] && pin=(taskset -c "$BC" "${nice19[@]}")
             run_fwd "${pin[@]}" "$@"
         else run_fwd "$@"; fi ;;
     # _gpu and _gpus: the GPU half of gpu and gpu-shared as a lock.sh from before 2026-11-18 asks for it, under the CPU
