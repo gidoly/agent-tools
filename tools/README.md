@@ -1,3 +1,38 @@
 # The tools
 
-Each tool's entry: its arguments, what it refuses, and its gate test.
+Each tool's entry: its arguments, what it refuses, and its gate test. `--help` on each says the rest.
+
+## Code checks
+
+These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
+
+- `tools/check-messages.py [--rev REV] [--rule vague|no-subject|long] REPO` lists the messages (logs, errors, the CLI's
+  and the UI's text) that hide a value ("left as it was", "ignored": exit 1), name nothing, or run long; `--all` lists
+  every message. Gate test `tools/test-check-messages.sh`.
+- `tools/check-set-globals.py --base REV WORKTREE | FILE.c...` lists the file-scope `static` variables of the .c files
+  a worktree changed (or of the files named) that are written and never read: the CI's clang stops every job on one
+  (`-Werror,-Wunused-but-set-global`), and a local clang without that warning lets it through. A variable read only
+  inside a platform's `#if` and set outside it is named too, with that block. It reads the text, so each line is a
+  candidate to read; exit 1 when there is one. Gate test `tools/test-check-set-globals.sh`.
+- `tools/check-silent.py [--rev REV] [--rule R] [--area A] [--count] [--strict] REPO` lists where the code goes on in
+  silence after something did not hold: a failed call's answer dropped, a `switch` default that takes an unknown value
+  as another with no message, a setting's value clamped with no message. Each finding is a place to read, not a
+  verdict; the ones judged right go in an exceptions file (`--except`). Gate test `tools/test-check-silent.sh`.
+- `tools/doc-index.py [--check] FILE...` puts an `## Index` of a doc's sections under its title (GitHub's anchors; a
+  second run changes nothing). Gate test `tools/test-doc-index.sh`.
+- `tools/qualify-includes.py [--check] [--build TREE] REPO` rewrites every local `#include` of src/, tests/ and tools/ to
+  its path from src/; a name two headers share is taken from TREE's ninja dependencies, else refused. Rerun it after
+  rebasing a branch over the include cleanup. Gate test `tools/test-qualify-includes.sh`.
+
+## Git and GitHub
+
+- `tools/patch-dates.py BASE BRANCH...` puts back each commit's last-change date after a rebase (a clean rebase keeps the
+  old committer date, a resolved conflict or an amend is a change); `--from OLD` gives someone else's rebased commits
+  their original committer and message back, and `--rebased-by "NAME <ADDRESS>"` adds that trailer to the commits whose
+  change differs. Gate test `tools/test-patch-dates.sh`.
+- `tools/triage.py PLAN` puts triage labels and issue types on existing issues and pull requests (`NUMBER | TYPE or - |
+  LABELS` a line), only adding, never twice (`--dry-run`). Gate test `tools/test-triage.sh`.
+- `tools/gh-activity.py [--org ORG] [--days N] [--apply DIR | --restore FILE]` lists who in a GitHub org went quiet (no
+  commit, issue or pull request in N days, 30 by default), with each one's top permission; `--apply` takes a quiet
+  member's or outside collaborator's write back to read and puts them in the team "inactive", owners never (their
+  verdict says it is the owner's call), saving what they had for `--restore`. Gate test `tools/test-gh-activity.sh`.
