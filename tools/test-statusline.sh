@@ -43,12 +43,22 @@ echo "phee: home" >"$T/bot2"; echo "home" >"$T/bot"
 out=$(printf '%s' "$json" | BOTS=$T/bot:$T/bot2 run)
 check "two bot lines, a colon between them, both shown" '[[ $out == *"| home | phee: home" ]]'
 check "the short usage.json for bots: its fields, no account" '[ "$(jq -r "[.session_id, .model, .context_used_percentage, .rate_limits.five_hour.used_percentage] | join(\",\")" "$T/state/usage.json")" = "s1,Opus,12,30" ] && jq -e "has(\"updated\") and has(\"cost_usd\") and has(\"duration_ms\")" "$T/state/usage.json" >/dev/null'
-git init -q -b main "$T/repo" && echo x >"$T/repo/f"
-dj='{"session_id":"s2","model":{"display_name":"Opus"},"context_window":{"used_percentage":34},"workspace":{"current_dir":"'"$T"'/repo"},"cost":{"total_cost_usd":0.4213,"total_duration_ms":65000,"total_lines_added":10,"total_lines_removed":2}}'
+check "usage.json's updated is epoch seconds, a number" '[ "$(jq -r ".updated | type" "$T/state/usage.json")" = number ]'
+touch -d '20 minutes ago' "$T/out/main/abc/build.log" "$T/bot" "$T/bot2"
+git init -q -b main "$T/repo" && echo x >"$T/repo/f" && git -C "$T/repo" add f \
+    && git -C "$T/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m t && echo new >"$T/repo/untracked"
+dj='{"session_id":"s2","model":{"display_name":"Opus"},"context_window":{"used_percentage":34},"workspace":{"current_dir":"'"$T"'/repo"},"cost":{"total_cost_usd":0.4213,"total_duration_ms":65000,"total_lines_added":10,"total_lines_removed":2},"rate_limits":{"five_hour":{"used_percentage":0}}}'
 out=$(printf '%s' "$dj" | STATUSLINE_DETAIL=1 STATUSLINE_ACCOUNT=acct-label-x run)
-check "the detail line: folder, branch with changes, context bar, time, cost, lines, account" '[ "$(sed -n 2p <<<"$out")" = "repo main* | [###-------] 34% | 1m 5s | \$0.42 | +10 -2 | acct-label-x" ]'
+check "detail line 1: the model, the folder, the branch (an untracked file is no change), the account" '[ "$(sed -n 1p <<<"$out")" = "Opus | repo main | acct-label-x" ]'
+check "detail line 2: the context bar once, time, cost, lines, no 5h at 0" '[ "$(sed -n 2p <<<"$out")" = "[###-------] 34% | 1m5s | \$0.42 | +10 -2" ]'
+echo y >>"$T/repo/f"
+out=$(printf '%s' "$dj" | STATUSLINE_DETAIL=1 run)
+check "a tracked change marks the branch" '[ "$(sed -n 1p <<<"$out")" = "Opus | repo main*" ]'
 check "the account label is in no saved file" '! grep -rq acct-label-x "$T/usage" "$T/state"'
+hot=$(jq -c '.context_window.used_percentage = 80 | .rate_limits.five_hour.used_percentage = 9 | .cost.total_duration_ms = 5400000' <<<"$dj")
+out=$(printf '%s' "$hot" | STATUSLINE_DETAIL=1 STATUSLINE_COLOR=1 LOCK=$T/lock run)
+check "colors: the context red from 75%, the 5h quota above 0, 1h30m, the lock after them" '[[ $(sed -n 2p <<<"$out") == $(printf "\e[31m")"[########--] 80%"$(printf "\e[0m")" | 1h30m | "*"| 5h 9% | cpu free | gpu free" ]]'
 out=$(printf '%s' "$dj" | run)
-check "no detail line unless asked" '[ "$(wc -l <<<"$out")" = 1 ]'
+check "no detail lines unless asked" '[ "$(wc -l <<<"$out")" = 1 ]'
 [ $fail = 0 ] && echo "statusline: passed"
 exit $fail

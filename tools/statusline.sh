@@ -16,9 +16,12 @@
 #                         15 minutes old
 #   STATUSLINE_USAGE      a short JSON for bots that report the quota (default ~/.local/state/claude/usage.json):
 #                         updated, session_id, model, rate_limits, context_used_percentage, cost_usd, duration_ms
-#   STATUSLINE_DETAIL     1 adds a second line: the folder, the git branch with * when it has changes, a context bar,
-#                         the session's time and cost, and the lines added and removed
-#   STATUSLINE_ACCOUNT    a label for the account, shown on that second line only; it is written to no file
+#   STATUSLINE_DETAIL     1 for two lines: the model, the folder, the git branch (* with tracked changes) and the
+#                         account label; then a context bar, the session's time and cost, the lines added and removed,
+#                         the 5-hour quota when above 0, and the task, builds, lock and bots
+#   STATUSLINE_ACCOUNT    a label for the account, shown on the first of those lines only; it is written to no file
+#   STATUSLINE_COLOR      1 colors the detail lines: the model bold, the branch magenta, the context green, yellow from
+#                         50% and red from 75%
 set -u
 here=$(dirname "$(readlink -f "$0")")
 dir=${STATUSLINE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/usage}
@@ -46,7 +49,7 @@ if printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
     fi
     find "$dir" -maxdepth 1 -type f -name 'statusline-*.json' -mtime +7 -delete
     usage=${STATUSLINE_USAGE:-$state/claude/usage.json}
-    mkdir -p "$(dirname "$usage")" && printf '%s' "$input" | jq -c '{updated: (now | todate), session_id, model: .model.display_name,
+    mkdir -p "$(dirname "$usage")" && printf '%s' "$input" | jq -c '{updated: (now | floor), session_id, model: .model.display_name,
         rate_limits, context_used_percentage: .context_window.used_percentage, cost_usd: .cost.total_cost_usd,
         duration_ms: .cost.total_duration_ms}' >"$usage.tmp" && mv "$usage.tmp" "$usage"
 fi
@@ -62,40 +65,53 @@ line=$(printf '%s' "$input" | jq -r '
          + (if $d == null then "" else " | 7d \($d.used_percentage // "?" | tostring)%" end)
     end' 2>/dev/null) || line="statusline: invalid json"
 
+more=""
 progress=${STATUSLINE_PROGRESS:-$state/claude-progress/line}
-[ -s "$progress" ] && [ -n "$(find "$progress" -mmin -360 2>/dev/null)" ] && line="$line | $(head -c 120 "$progress" | tr -d '\n')"
+[ -s "$progress" ] && [ -n "$(find "$progress" -mmin -360 2>/dev/null)" ] && more="$more | $(head -c 120 "$progress" | tr -d '\n')"
 if [ -n "${STATUSLINE_BUILD_OUT:-}" ]; then
     for f in $(find "$STATUSLINE_BUILD_OUT" -mindepth 3 -maxdepth 3 -name build.log -mmin -1 2>/dev/null | head -4); do
         b=$(basename "$(dirname "$(dirname "$f")")" | cut -c1-16)
         p=$(tail -c 6000 "$f" | grep -aoE '^\[[0-9]+/[0-9]+\]|^ *[0-9]+/[0-9]+ Test' | tail -1 | grep -oE '[0-9]+/[0-9]+')
-        [ -n "$p" ] && [ "${p#*/}" -gt 0 ] && line="$line | $b $p ($((${p%/*} * 100 / ${p#*/}))%)"
+        [ -n "$p" ] && [ "${p#*/}" -gt 0 ] && more="$more | $b $p ($((${p%/*} * 100 / ${p#*/}))%)"
     done
 fi
 lock=${STATUSLINE_LOCK:-$here/lock.sh}
-[ -x "$lock" ] && machine=$(timeout 1 "$lock" line 2>/dev/null) && [ -n "$machine" ] && line="$line | $machine"
+[ -x "$lock" ] && machine=$(timeout 1 "$lock" line 2>/dev/null) && [ -n "$machine" ] && more="$more | $machine"
 IFS=: read -r -a bots <<<"${STATUSLINE_BOT_LINE:-}"
 for bot in "${bots[@]}"; do
     [ -n "$bot" ] && [ -s "$bot" ] && [ -n "$(timeout 1 find "$bot" -mmin -15 2>/dev/null)" ] \
-        && mode=$(timeout 1 head -c 100 "$bot" | tr -d '\n') && [ -n "$mode" ] && line="$line | $mode"
+        && mode=$(timeout 1 head -c 100 "$bot" | tr -d '\n') && [ -n "$mode" ] && more="$more | $mode"
 done
-printf '%s\n' "$line"
-[ "${STATUSLINE_DETAIL:-0}" = 1 ] || exit 0
-detail=$(printf '%s' "$input" | jq -r '
-  def dur: (. // 0) / 1000 | floor | if . >= 3600 then "\(. / 3600 | floor)h \(. % 3600 / 60 | floor)m"
-           else "\(. / 60 | floor)m \(. % 60)s" end;
-  (.context_window.used_percentage // null) as $c
-  | [ (if $c == null then "ctx ?" else
-         "[" + ("#" * (($c / 10) | floor)) + ("-" * (10 - (($c / 10) | floor))) + "] \($c)%" end),
-      (.cost.total_duration_ms | dur),
-      (if .cost.total_cost_usd == null then empty else "$\(.cost.total_cost_usd * 100 | round / 100)" end),
-      "+\(.cost.total_lines_added // 0) -\(.cost.total_lines_removed // 0)" ] | join(" | ")' 2>/dev/null) || exit 0
+[ "${STATUSLINE_DETAIL:-0}" = 1 ] || { printf '%s\n' "$line$more"; exit 0; }
+# The detail layout, two lines: the model, the folder, the branch and the account; then the context bar, the time,
+# the cost, the lines and the 5-hour quota when it is above 0, then what was added above (the task, builds, lock, bots)
+c0="" cb="" cm="" cc=""
+if [ "${STATUSLINE_COLOR:-0}" = 1 ]; then c0=$'\e[0m' cb=$'\e[1m' cm=$'\e[35m'; fi
+color_of() { # PERCENT: green under 50, yellow under 75, red from 75
+    [ "${STATUSLINE_COLOR:-0}" = 1 ] || return 0
+    awk -v p="$1" 'BEGIN { printf "%s", (p >= 75 ? "\033[31m" : p >= 50 ? "\033[33m" : "\033[32m") }'
+}
 cwd=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
 where=""
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then
     where=$(basename "$cwd")
     branch=$(timeout 1 git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null || timeout 1 git -C "$cwd" rev-parse --short HEAD 2>/dev/null) && {
-        [ -n "$(timeout 1 git -C "$cwd" status --porcelain 2>/dev/null | head -1)" ] && branch="$branch*"
-        where="$where $branch"
+        timeout 1 git -C "$cwd" diff --quiet 2>/dev/null && timeout 1 git -C "$cwd" diff --cached --quiet 2>/dev/null || branch="$branch*"
+        where="$where $cm$branch$c0"
     }
 fi
-printf '%s\n' "${where:+$where | }$detail${STATUSLINE_ACCOUNT:+ | $STATUSLINE_ACCOUNT}"
+model=$(printf '%s' "$input" | jq -r '.model.display_name // "?"' 2>/dev/null)
+printf '%s\n' "$cb$model$c0${where:+ | $where}${STATUSLINE_ACCOUNT:+ | $STATUSLINE_ACCOUNT}"
+pct=$(printf '%s' "$input" | jq -r '.context_window.used_percentage // empty' 2>/dev/null)
+cc=$(color_of "${pct:-0}")
+detail=$(printf '%s' "$input" | jq -r --arg cc "$cc" --arg c0 "$c0" '
+  def dur: (. // 0) / 1000 | floor | if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor)m"
+           else "\(. / 60 | floor)m\(. % 60)s" end;
+  (.context_window.used_percentage // null) as $c
+  | [ (if $c == null then "ctx ?" else
+         $cc + "[" + ("#" * (($c / 10) | floor)) + ("-" * (10 - (($c / 10) | floor))) + "] \($c)%" + $c0 end),
+      (.cost.total_duration_ms | dur),
+      (if .cost.total_cost_usd == null then empty else "$\(.cost.total_cost_usd * 100 | round / 100)" end),
+      "+\(.cost.total_lines_added // 0) -\(.cost.total_lines_removed // 0)",
+      (.rate_limits.five_hour.used_percentage // 0 | if . > 0 then "5h \(.)%" else empty end) ] | join(" | ")' 2>/dev/null) || exit 0
+printf '%s\n' "$detail$more"
