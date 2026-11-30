@@ -808,7 +808,7 @@ label() { # PID: the label its lock.sh registered, else its command line
     local p=$1 c
     while [ -n "$p" ] && [ "$p" != 1 ]; do
         [ -s "$WHO/$p" ] && { cat "$WHO/$p"; return; }
-        p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)
+        ppid_of "$p"; p=$pp # read past the comm, which can hold a space
     done
     c=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
     echo "${c:0:100}"
@@ -833,7 +833,7 @@ short() { # PID: a label for the status bar, at most 18 characters: the declared
     [ -e "/proc/$p" ] || { echo "?"; return; }
     while [ -n "$p" ] && [ "$p" != 1 ]; do
         [ -s "$WHO/$p" ] && { cut -c1-18 "$WHO/$p"; return; }
-        p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)
+        ppid_of "$p"; p=$pp
     done
     # The first word that is not the lock wrapper, an option, a lock file or a launcher in front of the program
     while IFS= read -r -d '' t; do

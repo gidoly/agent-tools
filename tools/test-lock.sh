@@ -232,6 +232,19 @@ case_superblock() { # a lock file's key is the device of its file system's super
     kill "$p"; wait
 }
 
+case_comm() { # status and line name a holder that registered no label by the label of the lock.sh it runs under, its
+    # parent read past its comm: a comm with a space ("my holder") moved awk's 4th field of /proc/PID/stat to the state
+    printf '#!/bin/sh\nexec 9> "%s/gpu.lock"; flock -x 9; touch "%s/c"\nuntil [ -e "%s/c.go" ]; do sleep 0.05; done\n' \
+        "$T" "$T" "$T" > "$T/my holder"
+    chmod +x "$T/my holder"
+    LOCK_LABEL="outer label" lk build "$T/my holder" &
+    wait_for "[ -e '$T/c' ]"
+    check "line names a holder whose comm has a space by the label of its lock.sh" \
+        "only line 'cpu outer label | gpu outer label x'"
+    check "status does too" "seen status 'HOLDS  exclusive medium pid [0-9]+ +outer label\$' GPU"
+    go c; wait
+}
+
 case_refuse() {
     LOCK_PRIORITY=highest lk build touch "$T/ran" 2> "$T/err"; rc=$?
     check "LOCK_PRIORITY=highest is refused (exit $rc) and its command does not run" "[ $rc = 2 ] && [ ! -e '$T/ran' ]"
@@ -1107,7 +1120,7 @@ case_slots_live() { # lock.sh slots N sets the count for every request from then
     check "slots 3 mends it (exit $rc): $(cat "$T/out")" "[ $rc = 0 ] && grep -qF \"(was 'bad', which no call took)\" '$T/out' && lk build true"
 }
 
-cases="before wait_free share gpu_basic yield misc leftover fd superblock
+cases="before wait_free share gpu_basic yield misc leftover fd superblock comm
     refuse low_measure low_load running high_measure equal fifo file gpu race shared stale gpu_kill gpu_shared
     busy notice hold patience retry behind minutes gpu_wait gpu_backoff split split_gpu_shared gap gap_line gap_full
     drain load_wait nice badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live
