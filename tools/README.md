@@ -74,6 +74,28 @@ with DWARF stacks and its switch events on CLOCK_MONOTONIC, the overlay layer's 
 derive from them. `game-profile.sh` comes here with the measurement tools; until then each tool's `--help` lists the
 files it reads.
 
+### A ScarletNX run folder
+
+The folder `tools/snx-profile-run.sh` writes, for runs with no overlay layer (our A/B runs of the renderer). The
+tools read it as they read a run of `game-profile.sh`, and name the frame source they used.
+
+| File | What it holds |
+| --- | --- |
+| `perf.data` | `perf record -k CLOCK_MONOTONIC --switch-events --call-graph dwarf,16384 -e cycles:u -F HZ -- CMD`, from the game's start (not `-p`, which can lose the mappings of a large process) |
+| `game.log` | the game's stdout and stderr: the runtime's log, with `--stats=1` its `perf:` line every 5 s, with `--draw_timing=1` the draw phases |
+| `log-stamps.txt` | `frame-stamps.py` on `game.log`: when each write landed on CLOCK_MONOTONIC, which places each `perf:` line on perf's clock |
+| `frames.txt`, `flushes.txt`, `window.txt` | optional: the overlay layer's frames, stamped. With them the frames come from the overlay; without them from the `perf:` lines (`runlog.py`), each 5 s window cut in equal frames, so a slow frame shows only as a slow window. `window.txt` is optional with the game log (every frame without it) |
+| `prog.txt` | the runtime's path, then `code PATH` of its game module |
+| `meta.txt` | the command, date, kernel, CPU, governor, load average, perf's rate, whether the runtime went into the build-id cache, the exit code |
+| `perf-script.txt.zst`, `switches.txt.zst`, `map/`, `fgx/`, `blame/`, `analyze.txt` | what the analysis derives: `fgx.py report` with no /proc files (`- -`), then `frame-blame.py`; `analyze.txt` says how each step ended |
+
+- `tools/snx-profile-run.sh RUN [--freq HZ] [--runtime PATH] [--code PATH] [--src DIR] [--buildid-dir DIR] -- CMD...`
+  runs one game command under perf into the run folder RUN, puts the runtime into perf's build-id cache (so a later
+  copy of another runtime to its path keeps its symbols), and analyzes it. Run it from the game's folder, as the game
+  command needs. Exit code: CMD's. Refuses a folder that holds a perf.data, a command with no `--` before it, a bad
+  `--freq`, a runtime that is no file. Gate test `tools/test-snx-profile-run.sh` (with `bash`, not a game; it skips
+  the recording where perf cannot record).
+
 A way to use them, on two runs to compare (a change against main, one setting on and off):
 
 ```sh
