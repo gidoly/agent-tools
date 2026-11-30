@@ -247,6 +247,29 @@ case_superblock() { # a lock file's key is the device of its file system's super
     kill "$p"; wait
 }
 
+case_misread() { # a read of /proc/locks that misses a line hides no holder: the kernel gives it a page at a time, and a
+    # lock that comes or goes moves the lines after it, so a held lock was missing from 1 read in 30230 beside a test
+    # run (a measurement then saw its blocker gone and asked again too early). Here a fifo stands for /proc/locks, and
+    # every second read of it misses the line of the GPU lock's holder
+    local p f m k full
+    : > "$T/gpu.lock"; mkfifo "$T/locks"
+    ( exec -a missedholder sleep 60 ) & p=$!
+    wait_for "[ \"\$(tr '\\0' ' ' < /proc/$p/cmdline 2>/dev/null)\" = 'missedholder 60 ' ]"
+    m=$(findmnt -no MAJ:MIN -T "$T" | tr -d ' ')
+    k=$(printf '%02x:%02x:%s' "${m%:*}" "${m#*:}" "$(stat -c %i "$T/gpu.lock")")
+    full=$(printf '1: FLOCK  ADVISORY  WRITE 1 00:00:1 0 EOF\n2: FLOCK  ADVISORY  WRITE %s %s 0 EOF' "$p" "$k")
+    (
+        i=0
+        while :; do
+            i=$((i + 1))
+            if [ $((i % 2)) = 1 ]; then echo "$full"; else echo "${full%%$'\n'*}"; fi > "$T/locks" || exit 0
+        done
+    ) & f=$!
+    out=$(LOCK_PROC_LOCKS="$T/locks" lk line 2>&1)
+    check "line names a holder that one read of two misses: $out" "[ \"\$out\" = 'cpu free | gpu missedholder x' ]"
+    kill "$f" "$p"; wait
+}
+
 case_comm() { # status and line name a holder that registered no label by the label of the lock.sh it runs under, its
     # parent read past its comm: a comm with a space ("my holder") moved awk's 4th field of /proc/PID/stat to the state
     printf '#!/bin/sh\nexec 9> "%s/gpu.lock"; flock -x 9; touch "%s/c"\nuntil [ -e "%s/c.go" ]; do sleep 0.05; done\n' \
@@ -1136,7 +1159,7 @@ case_slots_live() { # lock.sh slots N sets the count for every request from then
     check "slots 3 mends it (exit $rc): $(cat "$T/out")" "[ $rc = 0 ] && grep -qF \"(was 'bad', which no call took)\" '$T/out' && lk build true"
 }
 
-cases="before wait_free share gpu_basic yield misc leftover fd superblock comm
+cases="before wait_free share gpu_basic yield misc leftover fd superblock comm misread
     refuse low_measure low_load running high_measure equal fifo file gpu race shared stale gpu_kill gpu_shared
     busy notice hold patience retry behind minutes gpu_wait gpu_backoff split split_gpu_shared gap gap_line gap_full
     drain load_wait nice badcpus slots slots_prio slots_kill slots_lane slots_hold slots_measure slots_cpu slots_value slots_live

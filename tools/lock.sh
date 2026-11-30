@@ -90,9 +90,17 @@ locks() { # FILE: its lines of /proc/locks, the holders and the waiters ("->")
     locks_k "$(key "$1")"
 }
 
-locks_k() { # KEY: the same by its key. awk reads /proc/locks in one pass: the kernel rebuilds it on every read, and
-    # bash's read, which reads ahead and seeks back, gets lines cut short while locks come and go
-    awk -v k="$1" '($2 == "->" ? $7 : $6) == k' "$PROC_LOCKS"
+proc_locks() { # the lines of /proc/locks, read two times, each line once, its number made 0. The kernel gives at most
+    # a page each read() and starts the next at a count of lines: a lock that comes or goes before it moves the others
+    # by one, and the read misses a line or gives one twice. A lock held the whole time was missing from 1 read in 30230
+    # beside a test run, and a measurement that saw its blocker gone asked again too early, then deferred to the next
+    # build for good. A line one read misses the other has. awk reads each one through, and bash's read, which reads
+    # ahead and seeks back, got lines cut short while locks came and went
+    { cat "$PROC_LOCKS"; cat "$PROC_LOCKS"; } 2>/dev/null | awk '{ $1 = "0:" } !seen[$0]++'
+}
+
+locks_k() { # KEY: the same by its key
+    proc_locks | awk -v k="$1" '($2 == "->" ? $7 : $6) == k'
 }
 
 cpus_of() { # LIST: the CPUs of a CPU list ("0-3,6-9"), one per line
@@ -385,7 +393,7 @@ cpu_holders() { # in hs the pids that hold the CPU lock, as /proc/locks lists th
     hs= hx=0
     while read -r k p; do
         hs="$hs${hs:+,}$p"; [ "$k" = WRITE ] && hx=1
-    done < <(awk -v k="$CPUK" '$2 != "->" && $6 == k { print $4, $5 }' "$PROC_LOCKS")
+    done < <(proc_locks | awk -v k="$CPUK" '$2 != "->" && $6 == k { print $4, $5 }')
     return 0
 }
 
@@ -394,7 +402,7 @@ lane_kept() { # HELD: does a pid of HELD (a comma list, as /proc/locks named the
     # pids that hold it now
     local b p
     lh=
-    while read -r p; do lh="$lh${lh:+,}$p"; done < <(awk -v k="$BUILDK" '$2 != "->" && $6 == k { print $5 }' "$PROC_LOCKS")
+    while read -r p; do lh="$lh${lh:+,}$p"; done < <(proc_locks | awk -v k="$BUILDK" '$2 != "->" && $6 == k { print $5 }')
     for b in ${1//,/ }; do
         case ",$lh," in *",$b,"*) return 0 ;; esac
     done
@@ -664,7 +672,7 @@ slots_held() { # each slot held now, from the kernel, by number: "SLOT PID", the
                 split(a[i], f, " "); s = a[i]; sub(/^[^ ]+ /, "", s); sub(/.*\//, "", s); sub(/[.]lock$/, "", s)
                 if (s ~ /^[0-9]+$/) key[sprintf("%02x:%02x:%s", d[1], d[2], f[1])] = s
             } }
-        $2 != "->" && ($6 in key) { print key[$6], $5 }' "$PROC_LOCKS" | sort -n -k1,1 -u
+        $2 != "->" && ($6 in key) { print key[$6], $5 }' <(proc_locks) | sort -n -k1,1 -u
 }
 slot_free() { # is a build slot free: fewer than nslots held in all, the count read again (lock.sh slots N)
     local sl hp held=0
