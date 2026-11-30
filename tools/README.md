@@ -55,8 +55,8 @@ These read a ScarletNX tree (a checkout, or a revision of it) and run no build.
 - `tools/presence.sh status | set present|away [HOURS] | clear` says whether someone is at this machine: `present`,
   `away` or `unknown`, then one line of evidence each with its value, then what follows (`display:` the person's
   display while they are here, else `xvfb`; `long suites:` yes or no). It reads, without root and each under a timeout,
-  the desktop session's idle time (input in the last 5 min is present, none for 20 min is away), its lock
-  (`loginctl`), the monitor and outputs, and the games and emulators running on the person's display; an agent's own
+  the desktop session's idle time (input in the last 5 min is present, none for 20 min is away; a Wayland session
+  such as KWin's does not give it, and the line says "not available"), its lock and type (`loginctl`), the monitor and outputs, and the games and emulators running on the person's display; an agent's own
   app on that display is set apart, since an SDL app resets the idle clock every 30 s. The person's word
   (`set present|away`, for HOURS, 2 by default) wins over the signals until it ends; it lives in
   `PRESENCE_STATE_DIR/state` (`~/.local/state/presence` by default). Gate test `tools/test-presence.sh` (a fake /proc

@@ -13,17 +13,18 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; echo "$out${er
 mkdir -p "$T/bin"
 cat >"$T/bin/dbus-send" <<'EOF'
 #!/bin/bash
-# The answer is $FK/<method>; no file: the service is not there. $FK/dbus_sleep hangs it.
+# The answer is $FK/<method>, an error is $FK/<method>.err; no file: the service is not there. $FK/dbus_sleep hangs it.
 [ "${DBUS_SESSION_BUS_ADDRESS:-}" = "unix:path=$FK/bus" ] || { echo "fake dbus-send: wrong bus '${DBUS_SESSION_BUS_ADDRESS:-}'" >&2; exit 1; }
 [ -e "$FK/dbus_sleep" ] && exec sleep "$(cat "$FK/dbus_sleep")"
 for a; do case $a in --dest=*) dest=${a#--dest=} ;; esac; m=$a; done
+[ -e "$FK/${m##*.}.err" ] && { cat "$FK/${m##*.}.err" >&2; exit 1; } # a service that answers with an error
 [ -e "$FK/${m##*.}" ] || { echo "Error org.freedesktop.DBus.Error.ServiceUnknown: The name $dest was not provided by any .service files" >&2; exit 1; }
 echo "method return time=1 sender=:1.16 -> destination=:1.2 serial=3 reply_serial=2"
 cat "$FK/${m##*.}"
 EOF
 cat >"$T/bin/loginctl" <<'EOF'
 #!/bin/bash
-[ "$*" = "show-session 15 -p LockedHint -p Active" ] || { echo "fake loginctl: unexpected: $*" >&2; exit 1; }
+[ "$*" = "show-session 15 -p LockedHint -p Active -p Type" ] || { echo "fake loginctl: unexpected: $*" >&2; exit 1; }
 [ -e "$FK/loginctl" ] || { echo "Failed to get session: No session '15' known" >&2; exit 1; }
 cat "$FK/loginctl"
 EOF
@@ -60,7 +61,7 @@ base() { # someone is at the keyboard: input 12 s ago, unlocked, monitor on, one
     echo '   uint32 12300' >"$FK/GetSessionIdleTime"
     echo '   boolean false' >"$FK/GetActive"
     printf '   array [\n   ]\n' >"$FK/ListInhibitions"
-    printf 'LockedHint=no\nActive=yes\n' >"$FK/loginctl"
+    printf 'LockedHint=no\nActive=yes\nType=x11\n' >"$FK/loginctl"
     printf 'DPMS (Display Power Management Signaling):\n  Standby: 0    Suspend: 0    Off: 0\n  DPMS is Enabled\n  Monitor is On\n' >"$FK/xset"
     printf 'Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384\nDisplayPort-2 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 598mm x 336mm\n   1920x1080     60.00*+\nHDMI-A-0 disconnected (normal left inverted right x axis y axis)\n' >"$FK/xrandr"
 }
@@ -149,6 +150,9 @@ mv "$T/xset.real" "$T/bin/xset"
 check "a hung X server costs one timeout ($t ms, under 2000), xrandr is not asked" "[ $t -lt 2000 ] && [ \"\$(line monitor)\" = 'unread (xset timed out after 0.3 s)' ] && [ \"\$(line outputs)\" = 'unread (not asked: :0 did not answer xset in 0.3 s)' ]"
 base; rm "$FK/GetSessionIdleTime"; run status
 check "no idle service: both names' errors shown" "grep -q '^idle: unread (dbus-send exit 1: Error org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.ScreenSaver was not provided by any .service files; dbus-send exit 1: Error .*org.kde.screensaver' <<<\"\$out\""
+base; printf 'LockedHint=no\nActive=yes\nType=wayland\n' >"$FK/loginctl"; rm "$FK/GetSessionIdleTime"
+echo 'Error org.freedesktop.DBus.Error.NotSupported: GetSessionIdleTime is not supported on this platform' >"$FK/GetSessionIdleTime.err"; run status
+check "a Wayland session whose compositor has no idle time: not available, and the why says so" "grep -q '^idle: not available (Wayland session 15: dbus-send exit 1: Error org.freedesktop.DBus.Error.NotSupported' <<<\"\$out\" && [ \"\$(first)\" = unknown ] && [ \"\$(line why)\" = 'the idle time is not available in a Wayland session and nothing else decides' ]"
 base; rm -r "$FK/proc/100"; run status
 check "no desktop session: away (no runs on a login screen), the lines say what is missing" "[ \"\$(first)\" = away ] && grep -q '^idle: unread (no session bus: none of plasmashell kwin_x11 kwin_wayland ksmserver runs as uid' <<<\"\$out\""
 base; mkproc 900 1 plasmashell "DBUS_SESSION_BUS_ADDRESS=unix:path=/old/bus" DISPLAY=:0 "XAUTHORITY=$FK/xauth" XDG_SESSION_ID=15

@@ -155,29 +155,39 @@ probe_idle() { # IDLE (seconds, empty when unread), IDLE_LINE
         errs="${errs:+$errs; }$DBUS_ERR"
         [ -z "$DBUS_DEAD" ] || break
     done
-    IDLE_LINE="unread ($errs)"
+    # KWin and other Wayland compositors answer GetSessionIdleTime with NotSupported: there the idle time comes only
+    # through the ext-idle-notify-v1 protocol, which tells when a timeout passes, not the time so far
+    if [ "$SESS_TYPE" = wayland ]; then IDLE_LINE="not available (Wayland session $S_ID: $errs)"
+    else IDLE_LINE="unread ($errs)"; fi
 }
 
-probe_lock() { # LOCKED and SESS_ACTIVE (yes, no or empty when unread), LOCK_LINE, SESSION_LINE
-    LOCKED="" SESS_ACTIVE=""
-    local out rc lh="" ga="" l1 l2
+probe_session() { # from loginctl: LH (LockedHint), SESS_ACTIVE (yes, no or empty when unread), SESS_TYPE (x11,
+    # wayland... or empty), L1 (what loginctl said, for the lock line), SESSION_LINE
+    SESS_ACTIVE="" SESS_TYPE="" LH=""
+    local out rc
     if [ -z "$S_ID" ]; then
-        l1="loginctl not asked: ${S_MISSING:-$S_NAME has no XDG_SESSION_ID}"
-        SESSION_LINE="unread ($l1)"
+        L1="loginctl not asked: ${S_MISSING:-$S_NAME has no XDG_SESSION_ID}"
+        SESSION_LINE="unread ($L1)"
     else
-        out=$(timeout -k 1 "$PROBE_TIMEOUT_S" loginctl show-session "$S_ID" -p LockedHint -p Active 2>&1)
+        out=$(timeout -k 1 "$PROBE_TIMEOUT_S" loginctl show-session "$S_ID" -p LockedHint -p Active -p Type 2>&1)
         rc=$?
         if [ $rc = 0 ]; then
-            val lh LockedHint "$out"
+            val LH LockedHint "$out"
             val SESS_ACTIVE Active "$out"
-            l1="loginctl session $S_ID LockedHint=${lh:-missing}"
-            SESSION_LINE="$S_ID Active=${SESS_ACTIVE:-missing} ($S_NAME, display ${S_DISPLAY:-none})"
+            val SESS_TYPE Type "$out"
+            L1="loginctl session $S_ID LockedHint=${LH:-missing}"
+            SESSION_LINE="$S_ID Active=${SESS_ACTIVE:-missing} Type=${SESS_TYPE:-missing} ($S_NAME, display ${S_DISPLAY:-none})"
             [[ $SESS_ACTIVE =~ ^(yes|no)$ ]] || SESS_ACTIVE=""
         else
-            l1=$(failed loginctl $rc "$out")
-            SESSION_LINE="unread ($l1)"
+            L1=$(failed loginctl $rc "$out")
+            SESSION_LINE="unread ($L1)"
         fi
     fi
+}
+
+probe_lock() { # LOCKED (yes, no or empty when unread), LOCK_LINE; after probe_session
+    LOCKED=""
+    local lh=$LH ga="" l1=$L1 l2
     if dbus_call org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver.GetActive; then
         [[ $REPLY_OUT =~ boolean\ (true|false) ]] && ga=${BASH_REMATCH[1]}
         l2="screensaver active=${ga:-no boolean in its answer}"
@@ -301,6 +311,8 @@ decide() { # SIG SIG_WHY from the signals, then STATE WHY with the person's word
         SIG=unknown
         if [ -n "$masked" ]; then
             SIG_WHY="idle $IDLE s may be an agent's app resetting the clock every 30 s: $(join "${AGENT_ON[@]}")"
+        elif [ -z "$IDLE" ] && [ "$SESS_TYPE" = wayland ]; then
+            SIG_WHY="the idle time is not available in a Wayland session and nothing else decides"
         elif [ -z "$IDLE" ]; then SIG_WHY="the idle time is unread and nothing else decides"
         elif [ "$IDLE" -ge "$AWAY_IDLE_S" ]; then
             SIG_WHY="no input for $IDLE s, but $INHIBIT holds the screen on"
@@ -317,6 +329,7 @@ status() {
     read_word
     scan
     DISP=${S_DISPLAY:-:0}
+    probe_session
     probe_idle
     probe_lock
     probe_screen
