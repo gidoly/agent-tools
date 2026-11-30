@@ -6,6 +6,8 @@
       MAPDIR/srcmap.tsv: name -> source files, those and the inlined ones' definitions in SRC/src (a function
       defined at column 0)
   fgx.py report PROG[=CODE] MAPDIR TEXT TASKS_START TASKS_END PRESENTS OUTDIR
+      TASKS_START and TASKS_END are taskstat.py's /proc reads before and after the window, or - for both: then the
+      split is of the samples' user cycles alone (G cycles, M cycles a present), with no kernel time
       PROG is the runtime's basename as perf names its DSO (the copy's program), its game code PROG_code.so, or CODE
       when given (a run through the runner's --game: the runtime is the runner, the code the game's). Writes
       OUTDIR/roles.tsv, all.folded, runtime.folded, palette.map (flamegraph.pl --cp colours by category),
@@ -433,9 +435,17 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
     with open(os.path.join(outdir, "palette.map"), "w") as o:
         for k in sorted(palette):
             o.write(f"{k}->{palette[k]}\n")
-    # CPU seconds by role from /proc, split by cycles
-    a, b = tasks(start), tasks(end)
+    # CPU seconds by role from /proc, split by cycles; with no /proc files ("-"), the samples' user cycles alone
+    if (start == "-") != (end == "-"):
+        sys.exit("fgx.py: give both TASKS_START and TASKS_END, or - for both (the samples alone)")
+    no_proc = start == "-"
+    a, b = ({}, {}) if no_proc else (tasks(start), tasks(end))
     cpu = collections.defaultdict(lambda: [0.0, 0.0, 0])
+    if no_proc:  # G user cycles by role, from the samples
+        for tid, r in role.items():
+            cpu[r][2] += 1
+        for r, v in by_role.items():
+            cpu[r][0] = v / 1e9
     for tid, (comm, ut, stt) in b.items():
         u0, s0 = a.get(tid, (comm, 0.0, 0.0))[1:]
         rr = role.get(tid, "(no samples) " + thread_name(comm))
@@ -458,9 +468,12 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
                 split[c] += u * v / rt
         elif u:
             split["(threads with no samples)"] += u
-        split["kernel"] += stt
+        if not no_proc:
+            split["kernel"] += stt
     secs = sum(split.values())
     if secs <= 0:
+        if no_proc:
+            sys.exit("fgx.py: the samples hold no cycles: nothing to split")
         sys.exit(f"fgx.py: the threads of {start} and {end} used no CPU time in the window, or none of them is in the "
                  f"samples ({len(cpu)} threads read, {len(by_role)} roles sampled): nothing to split")
     frames = int(presents)
@@ -483,14 +496,23 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
         for (lf, caller, c), v in libc.most_common(40):
             o.write(f"{lf}\t{caller}\t{c}\t{v / total:.5f}\n")
     # report.md
-    out = [f"{len(samples)} samples, {total / 1e9:.2f} G user cycles; {secs:.2f} CPU s in the window "
-           f"(/proc, kernel included), {frames} presents: {1000 * secs / frames:.2f} CPU ms a present.",
+    if no_proc:
+        unit, per, how = "G cycles", "M cycles a present", "user cycles of the samples"
+        first = (f"{len(samples)} samples, {total / 1e9:.2f} G user cycles, {frames} presents: "
+                 f"{1000 * secs / frames:.2f} M user cycles a present. No /proc files (TASKS_START and TASKS_END are -): "
+                 f"the split is of the samples alone, with no kernel time and no CPU seconds.")
+    else:
+        unit, per, how = "CPU s", "ms a present", "CPU seconds; kernel from /proc"
+        first = (f"{len(samples)} samples, {total / 1e9:.2f} G user cycles; {secs:.2f} CPU s in the window "
+                 f"(/proc, kernel included), {frames} presents: {1000 * secs / frames:.2f} CPU ms a present.")
+    out = [first,
            f"Runtime load address {base:#x}" if base is not None else "Runtime load address unknown: names only", ""]
-    out.append("### Split by category (CPU seconds; kernel from /proc)")
+    out.append(f"### Split by category ({how})")
     out.append("")
-    table(out, ("category", "CPU s", "%", "ms a present"),
+    table(out, ("category", unit, "%", per),
           [(c, f"{v:.2f}", pct(v, secs), f"{1000 * v / frames:.2f}") for c, v in split.most_common()])
-    out.append("### Roles (CPU s from /proc; % of the role's user cycles by category)")
+    out.append(f"### Roles ({'G user cycles of the samples' if no_proc else 'CPU s from /proc'}; % of the role's user "
+               "cycles by category)")
     out.append("")
     rows = []
     for r, (u, stt, k) in sorted(cpu.items(), key=lambda x: -(x[1][0] + x[1][1])):
@@ -498,8 +520,10 @@ def cmd_report(prog, mapdir, text, start, end, presents, outdir):
             continue
         rc, rt = role_cat.get(r, {}), by_role.get(r, 0)
         top = ", ".join(f"{c.replace('runtime: ', 'rt ')} {pct(v, rt)}" for c, v in rc.most_common(3)) if rt else "-"
-        rows.append((r, k, f"{u:.2f}", f"{stt:.2f}", f"{100 * (u + stt) / float(end_time(start, end)):.0f}", top))
-    table(out, ("role", "threads", "user s", "sys s", "% of one core", "top categories of its user cycles"), rows)
+        core = "-" if no_proc else f"{100 * (u + stt) / float(end_time(start, end)):.0f}"
+        rows.append((r, k, f"{u:.2f}", "-" if no_proc else f"{stt:.2f}", core, top))
+    table(out, ("role", "threads", "user G cycles" if no_proc else "user s", "sys s", "% of one core",
+                "top categories of its user cycles"), rows)
     out.append(f"### Runtime: the {TOP} functions with the most self time")
     out.append("")
     table(out, ("function", "file", "category", "% of all cycles", "% of runtime", "inclusive %", "thread"),

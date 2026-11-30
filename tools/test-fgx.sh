@@ -178,6 +178,17 @@ check "names: guest threads with game code are \"game\", GPU renderer keeps its 
     "grep -q \$'^201\tguest\tgame\t' '$D/names/out/roles.tsv' && grep -q \$'^204\tGPU renderer\tGPU renderer\t' '$D/names/out/roles.tsv'"
 check "names: no output of the report holds the 15 hex digits (a thread with no samples included)" \
     bash -c "! grep -rqi '$H' '$D/names/out'"
+# no /proc files (- for both): the split is of the samples' user cycles, and the report says so
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/script.txt" - - 600 "$D/out-noproc" > "$D/noproc.out" 2>&1; rc=$?
+nval() { awk -F'\t' -v k="$1" '$1==k{print $2}' "$D/out-noproc/split.tsv"; }
+check "no /proc files: exit 0, and the report says the split is of the samples alone" bash -c \
+    "[ $rc = 0 ] && grep -q 'No /proc files (TASKS_START and TASKS_END are -): the split is of the samples alone' '$D/out-noproc/report.md'"
+check "no /proc files: the roles in G user cycles, no sys seconds, and no kernel row" bash -c \
+    "grep -q '| role | threads | user G cycles | sys s |' '$D/out-noproc/report.md' && ! grep -q '^kernel' '$D/out-noproc/split.tsv'"
+check "no /proc files: the Vulkan renderer's share is its cycles over all (6500 of 20000)" \
+    grep -q $'^runtime: Vulkan renderer\t0.000\t0.3250\t' "$D/out-noproc/split.tsv"
+python3 -I "$A/fgx.py" report $P "$D/map" "$D/script.txt" - "$D/t1.txt" 600 "$D/out-half" > "$D/half.out" 2>&1; rc=$?
+check "one /proc file and - is refused" bash -c "[ $rc != 0 ] && grep -q 'or - for both' '$D/half.out'"
 python3 -I - "$A" "$D/script.txt" > "$D/times" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
