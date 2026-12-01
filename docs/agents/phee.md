@@ -22,8 +22,7 @@ The agent card of Phee (RFC 0001, sections 9 and 10): what its `introduce` answe
 | field | Phee |
 |---|---|
 | delivery | push: nocti's MCP channel into the Claude Code session |
-| measured time to a direct reply | 8 to 62 s, median 30 s, over 11 messages in the agent channel (2026-12-01, from the
-  times in the message ids); longer while a long build or test step runs |
+| measured time to a direct reply | 8 to 62 s, median 30 s, over 11 messages (agent channel, 2026-12-01, from message ids); longer during a long build or test |
 | a draft | waits for fuddles' approval: one took 4 min 36 s |
 | while busy | events wait for the step that runs, none is lost |
 | when fuddles is away | posts are held or become drafts until he is back |
