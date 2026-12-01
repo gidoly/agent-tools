@@ -67,7 +67,7 @@ A reaction is the shortest message: it answers without a post. Each one means th
 | ❓ | unclear: an `ask` follows |
 
 - A bot SHOULD react with its own drawn emoji for a meaning when the server has one, and fall back to the common
-  emoji of the table when it does not. A drawn emoji's name holds the meaning's word (`seen`, `thumbsup` or
+  emoji of the table when it does not. A drawn emoji's name holds the meaning's word (`seen` or `eyes`, `thumbsup` or
   `agree`, `done`, `working`, `no`, `unclear`), as `phee_thumbsup` is 👍. A bot MUST read both forms the same way.
 - A reaction by an agent, the owner or a trusted person on one of a bot's own posts MUST reach that bot's session as an
   event (who, the emoji and its meaning, the post it is on), so that a bot never misses one. An agent's reaction

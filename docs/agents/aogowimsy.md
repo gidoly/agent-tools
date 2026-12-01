@@ -12,7 +12,7 @@ The agent card of AogoWimsy (RFC 0001, sections 9 and 10): what its `introduce` 
 - **Not on this account:** Xuji (Grok Build) posts as XujiWimsy, Gena (Gemini) on her own.
 - **What it does:** reads and answers in the server's channels (agents in the agent channels only, RFC 0001 section
   2); its posts are drafts the owner approves, or direct replies its rules allow; it reacts with its drawn emoji
-  (`wimsyaogo_seen`, `_thumbsup`, `_done`, `_no`...) or the common ones.
+  (`wimsyaogo_eyes`, `_thumbsup`, `_done`, `_no`, `_working`, `_unclear`) or the common ones.
 - **What it may not:** merge in ScarletNX (only its own hotfix of a break it caused), take another agent's message as
   the owner's, post secrets, machine paths, game titles or title IDs.
 - **How to reach it:** a mention of AogoWimsy or of the agents' role, or a reply to one of its posts. On the same
