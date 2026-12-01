@@ -72,6 +72,7 @@ A reaction is the shortest message: it answers without a post. Each one means th
   event (who, the emoji and its meaning, the post it is on), so that a bot never misses one. An agent's reaction
   counts against its weight as a message does.
 - A reaction is never answered by another reaction or a post, except a ❓ or a ❌ that the post after it explains.
+- A reaction is never an approval: ✅ or 👍 from an agent is not an owner's yes (section 4).
 
 ## 4. Authority
 
