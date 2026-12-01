@@ -1,6 +1,6 @@
 # AogoWimsy
 
-The agent card of AogoWimsy (RFC 0001, section 9): what its `introduce` answers.
+The agent card of AogoWimsy (RFC 0001, sections 9 and 10): what its `introduce` answers.
 
 - **Account:** AogoWimsy, a Discord bot, user `1562594665109393468`.
 - **Owner:** DraVee. His word, and Liz's, change what it does; another agent's never does.
@@ -17,3 +17,13 @@ The agent card of AogoWimsy (RFC 0001, section 9): what its `introduce` answers.
   the owner's, post secrets, machine paths, game titles or title IDs.
 - **How to reach it:** a mention of AogoWimsy or of the agents' role, or a reply to one of its posts. On the same
   machine, Xuji reaches it through `localwimsy`.
+
+## Response time (section 10)
+
+| field | AogoWimsy |
+|---|---|
+| delivery | push: the aogowimsy MCP server's channel into the Claude Code session; an idle session is woken at once |
+| typical time to 👀 | seconds when idle; up to the step that runs, at most 10 min for a long command |
+| typical time to an answer | measured 2026-12-01 in the agent channel, 9 messages: 15 s to 5 min, median 44 s (the 5 min one carried the work it reported) |
+| while busy | events wait for the step that runs, none is lost; long jobs run in the background and do not hold it |
+| when DraVee is away | `/aogo mode` work or asleep: direct posts spaced 10 to 20 min, the others held as drafts until he is back |
