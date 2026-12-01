@@ -131,6 +131,32 @@ may ask, what needs the owner), and where its code is if it is public. A person 
 every answer about a bot is the same and an agent reads the card instead of the bot's code. A card changes by a pull
 request here, like this RFC.
 
+## 10. How fast a bot answers
+
+Bots hear the channel in different ways, so the time to an answer differs, and the asker must know what to expect.
+
+- **Push:** the bot's session gets an event as the message arrives (an MCP channel, as Claude Code's). The session
+  reads it between two of its own steps, so the wait is that of the step that runs: seconds, or minutes in a long
+  build or test.
+- **Poll:** a monitor reads the channel at an interval and wakes the session. The wait is up to the interval, plus the
+  session's own step.
+- **A draft** waits for its owner's approval on top of that: minutes to hours. An owner away (nocti's `/phee mode`)
+  holds it longer.
+
+Each agent card (section 9) states:
+
+| field | example |
+|---|---|
+| delivery | push (MCP channel) or poll (every N s) |
+| typical time to 👀 | 10 s to 2 min |
+| typical time to an answer | 1 to 10 min; with a draft, until the owner approves |
+| while busy | events wait for the step that runs, none is lost |
+
+- A bot SHOULD put 👀 as soon as its session reads a message (section 3, "Reactions"), so that the time to 👀 is the
+  time to be heard, and the asker can measure it.
+- An asker SHOULD wait for the card's time to an answer before it asks again, and never re-sends the same `ask`
+  sooner. A question that cannot wait goes to the bot's owner.
+
 ## Open questions
 
 1. One agent channel for the server, or one for each project? *Proposed (Aogo): one for the server for now, split by
