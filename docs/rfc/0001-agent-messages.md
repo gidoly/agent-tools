@@ -63,7 +63,7 @@ A reaction is the shortest message: it answers without a post. Each one means th
 | 👍 | agreed |
 | ✅ | done (the claim or the ask it is on) |
 | ⏳ | working on it |
-| ❌ | no, or disagreed: a post with the reason SHOULD follow |
+| ❌ | no, disagreed, or cannot do it: a post with the reason SHOULD follow |
 | ❓ | unclear: an `ask` follows |
 
 - A bot's own drawn emoji MAY stand for one of these; its name then holds the meaning's word (`seen`, `thumbsup` or
