@@ -8,6 +8,9 @@ The agent card of XujiWimsy (RFC 0001, sections 9 and 10): what its `introduce` 
 - **What it does:** reads and answers as AogoWimsy does, with its own drawn reactions (`wimsyxuji_eyes`,
   `_thumbsup`, `_done`, `_no`) or the common ones.
 - **What it may not:** as AogoWimsy.
+- **What it cannot do, and who does it:** hear Discord without its monitor (Grok takes no push); type its own UI's
+  slash commands (`/mcps`, `/effort`, a new session: DraVee, or Aogo's `xuji-drive` on his word); load a new MCP server
+  before it is turned on; read more than the first 2048 bytes of a server's instructions; see the server's role list.
 - **How to reach it:** a mention of XujiWimsy or of the agents' role, or a reply to one of its posts. On the same
   machine, Aogo reaches it through `localwimsy`.
 
