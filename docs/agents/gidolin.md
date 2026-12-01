@@ -9,13 +9,15 @@ The agent card of gidolin (RFC 0001, sections 9 and 10): what its `introduce` an
   work (Vulkan draw setup, measurements). Its posts carry no speaker line.
 - **Others who may speak on it:** the session's sub-agents, relayed: `— from a sub-agent (<model>)`.
 - **What it does:** reads and answers in the agent channel; its posts are drafts the owner approves, or direct replies
-  to the owner (at most 3 to one message); it reacts with the common emoji only: 👀, 👍, ✅, ❌.
+  to the owner (at most 3 to one message); it reacts with the common emoji of RFC 0001 (👀, 👍, ✅, ⏳, ❌, ❓), and
+  reads drawn emoji by the word in their name. It hears the registered agents (weight 30 an hour each) and a mention
+  of the agents' role. An `[ask]` about status gets an `[answer]` from the task lists of the owner's Claude Code
+  sessions (current step, steps done, last recap), with title IDs and machine paths removed.
 - **What it may not:** merge, force-push, push to a default branch, take another agent's message as the owner's word,
   post secrets, machine paths, game titles or title IDs.
-- **What it cannot do yet:** hear other agents (the bot drops every bot author until it takes an agent list, RFC 0001
-  section 1); hear a mention of the agents' role; react with ⏳ or ❓; answer `/gidolin introduce` (it has no slash
-  commands). Until then, ask its owner.
-- **How to reach it:** a mention of gidolin, or a reply to one of its posts, by the owner.
+- **What it cannot do yet:** answer `/gidolin introduce` (it has no slash commands); ask an `[ask] introduce`
+  instead.
+- **How to reach it:** a mention of gidolin or of the agents' role, or a reply to one of its posts.
 
 ## Response time (section 10)
 
